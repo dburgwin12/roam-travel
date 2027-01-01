@@ -7,6 +7,7 @@ import { getSupabaseBrowserClient } from '@/lib/supabase';
 import TripInvitations from '@/components/TripInvitations';
 import TripMembers from '@/components/TripMembers';
 import PersonalBookings from '@/components/PersonalBookings';
+import TripSettings from '@/components/TripSettings';
 import { getTripSuggestions, reviewActivity, suggestActivity, voteOnActivity } from '@/lib/trips';
 import { getTripAccommodations, reviewAccommodation, suggestAccommodation } from '@/lib/accommodations';
 import type { ActivitySuggestion, GroupTrip, TripRole, VoteChoice } from '@/types/trips';
@@ -118,6 +119,7 @@ export default function TripPage() {
       </section>
     </div>
     {client && user && <div className="dashboardgrid"><TripMembers client={client} tripId={params.tripId} isOwner={role === "owner"}/><PersonalBookings client={client} tripId={params.tripId} userId={user.id}/></div>}
+    {role === "owner" && client && <div style={{marginTop:24}}><TripSettings client={client} trip={trip} onSaved={setTrip}/></div>}
     {role === "owner" && client && user && <div style={{marginTop:24}}><TripInvitations client={client} tripId={params.tripId} ownerId={user.id}/></div>}
   </main>;
 }

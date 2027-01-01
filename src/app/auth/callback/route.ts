@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   const client = createServerClient(url, key, {
     cookies: {
       getAll() { return request.cookies.getAll(); },
-      setAll(cookies) {
+      setAll(cookies: { name: string; value: string; options?: { path?: string; maxAge?: number; domain?: string; sameSite?: boolean | 'lax' | 'strict' | 'none'; secure?: boolean; httpOnly?: boolean } }[]) {
         for (const cookie of cookies) {
           request.cookies.set(cookie.name, cookie.value);
           response.cookies.set(cookie.name, cookie.value, cookie.options);

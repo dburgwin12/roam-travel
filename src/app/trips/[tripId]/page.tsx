@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
+import TripInvitations from '@/components/TripInvitations';
 import { getTripSuggestions, reviewActivity, suggestActivity, voteOnActivity } from '@/lib/trips';
 import { getTripAccommodations, reviewAccommodation, suggestAccommodation } from '@/lib/accommodations';
 import type { ActivitySuggestion, GroupTrip, TripRole, VoteChoice } from '@/types/trips';
@@ -114,5 +115,6 @@ export default function TripPage() {
         </article>)}
       </section>
     </div>
+    {role === "owner" && client && user && <div style={{marginTop:24}}><TripInvitations client={client} tripId={params.tripId} ownerId={user.id}/></div>}
   </main>;
 }

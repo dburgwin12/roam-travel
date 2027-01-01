@@ -1,0 +1,87 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { ActivitySuggestion, GroupTrip, TripMember, VoteChoice } from '@/types/trips';
+
+/**
+ * All writes use the signed-in user's Supabase client.
+ * Row Level Security validates permissions on the server.
+ */
+export async function getMyTrips(client: SupabaseClient, userId: string): Promise<GroupTrip[]> {
+  const { data: ownedTrips, error: ownerError } = await client
+    .from('trips').select('*').eq('owner_id', userId);
+  if (ownerError) throw ownerError;
+
+  const { data: memberships, error: membershipError } = await client
+    .from('trip_members').select('trip_id').eq('user_id', userId);
+  if (membershipError) throw membershipError;
+
+  const memberTripIds = (memberships ?? []).map(member => member.trip_id);
+  if (memberTripIds.length === 0) return ownedTrips ?? [];
+
+  const { data: sharedTrips, error: sharedError } = await client
+    .from('trips').select('*').in('id', memberTripIds);
+  if (sharedError) throw sharedError;
+
+  return Array.from(new Map(
+    [...(ownedTrips ?? []), ...(sharedTrips ?? [])].map(trip => [trip.id, trip as GroupTrip])
+  ).values());
+}
+
+export async function getTripSuggestions(client: SupabaseClient, tripId: string): Promise<ActivitySuggestion[]> {
+  const { data, error } = await client
+    .from('itinerary_items').select('*').eq('trip_id', tripId).order('created_at');
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function suggestActivity(
+  client: SupabaseClient,
+  tripId: string,
+  userId: string,
+  title: string,
+  notes = ''
+): Promise<ActivitySuggestion> {
+  const { data, error } = await client.from('itinerary_items')
+    .insert({ trip_id: tripId, created_by: userId, title: title.trim(), notes, status: 'suggested' })
+    .select('*').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function reviewActivity(
+  client: SupabaseClient,
+  suggestionId: string,
+  decision: 'approved' | 'rejected'
+): Promise<void> {
+  const { error } = await client.from('itinerary_items')
+    .update({ status: decision }).eq('id', suggestionId);
+  if (error) throw error;
+}
+
+export async function voteOnActivity(
+  client: SupabaseClient,
+  suggestionId: string,
+  userId: string,
+  choice: VoteChoice
+): Promise<void> {
+  const { error } = await client.from('experience_votes')
+    .upsert({ itinerary_item_id: suggestionId, user_id: userId, choice });
+  if (error) throw error;
+}
+
+export async function changeMemberRole(
+  client: SupabaseClient,
+  tripId: string,
+  userId: string,
+  role: 'co_organizer' | 'member'
+): Promise<void> {
+  const { error } = await client.from('trip_members')
+    .update({ role }).eq('trip_id', tripId).eq('user_id', userId);
+  if (error) throw error;
+}
+
+export async function getTripMembers(client: SupabaseClient, tripId: string): Promise<TripMember[]> {
+  const { data, error } = await client.from('trip_members')
+    .select('*').eq('trip_id', tripId);
+  if (error) throw error;
+  return data ?? [];
+}

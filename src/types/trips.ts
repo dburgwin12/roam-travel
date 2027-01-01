@@ -1,0 +1,39 @@
+/** Roles are assigned by the trip owner, never by the traveler. */
+export type TripRole = 'owner' | 'co_organizer' | 'member';
+
+export type SuggestionStatus = 'suggested' | 'approved' | 'rejected';
+
+export type VoteChoice = 'yes' | 'maybe' | 'no';
+
+export interface GroupTrip {
+  id: string;
+  owner_id: string;
+  title: string;
+  destination: string;
+  start_date: string | null;
+  end_date: string | null;
+}
+
+export interface TripMember {
+  trip_id: string;
+  user_id: string;
+  role: TripRole;
+}
+
+export interface ActivitySuggestion {
+  id: string;
+  trip_id: string;
+  title: string;
+  notes: string;
+  scheduled_date: string | null;
+  created_by: string;
+  status: SuggestionStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+}
+
+export interface ActivityVote {
+  itinerary_item_id: string;
+  user_id: string;
+  choice: VoteChoice;
+}

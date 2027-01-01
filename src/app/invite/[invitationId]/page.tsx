@@ -34,8 +34,8 @@ export default function AcceptInvitationPage() {
 
   return <main className="authpage"><section className="authcard">
     <Link className="brand" href="/">✳ roam.</Link>
-    <h1>You're invited.</h1>
-    <p>Join your crew's trip using the verified email address your organizer invited.</p>
+    <h1>You&apos;re invited.</h1>
+    <p>Join your crew&apos;s trip using the verified email address your organizer invited.</p>
     <button className="primary" onClick={joinTrip} disabled={busy}>{busy ? 'Joining…' : 'Join group trip'}</button>
     {message && <p role="status">{message}</p>}
     <p><Link href="/login">Sign in or create an account</Link></p>

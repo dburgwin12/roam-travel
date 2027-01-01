@@ -22,3 +22,15 @@ Use four verified accounts: owner, co-organizer, member, and outsider. Do not re
 ## Current status
 
 Schema and RLS migrations have been applied, and security advisor returned no findings. This is not a substitute for the four-account integration test. Email invitations currently generate a link for manual sharing, not an automatic email. Listing metadata import and booking confirmations are not automated. Do not merge into main until QA passes.
+
+## 2027-01-01 QA: database authorization
+
+The hosted **Roam** database was tested with synthetic fixtures inside rolled-back transactions. No real traveler accounts or records were created.
+
+- Fixed mutually recursive `trips` and `trip_members` policies. A request under the authenticated role initially failed with PostgreSQL `42P17`; after the fixes, dashboard/trip reads and membership inserts succeed.
+- `supabase/tests/roam_permissions.sql` passed: profile creation trigger, owner creation and edit, invited verified member join, co-organizer promotion, yes/maybe/no voting, approval audit, accommodation confirmation and single confirmed property, personal booking sharing, outsider isolation, removal and invitation replay prevention, and explicit re-invitation.
+- `supabase/tests/roam_invitation_expiration.sql` passed: expired and revoked links cannot be viewed or accepted by their original recipients.
+- Authenticated role/claim simulation is not an end-to-end login test. The hosted email delivery, four real browser sessions, and production release remain separate gates.
+- For login-capable QA accounts, use Supabase Auth's admin Create User action with confirmed synthetic addresses (never real friends), then sign in through the preview. Do not disable email confirmation or expose a service-role key. Test actual confirmation email separately using a controlled inbox and an exact allowed callback URL.
+
+The `supabase/migrations` directory preserves the SQL from the hosted migration history, including the authorization fixes. The two SQL QA scripts intentionally roll back all fixtures.

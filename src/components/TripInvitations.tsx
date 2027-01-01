@@ -1,7 +1,7 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getTripInvitations, inviteTraveler, type TripInvitation } from '@/lib/invitations';
+import { getTripInvitations, inviteTraveler, revokeInvitation, type TripInvitation } from '@/lib/invitations';
 
 interface TripInvitationsProps {
   client: SupabaseClient;
@@ -35,6 +35,16 @@ export default function TripInvitations({ client, tripId, ownerId }: TripInvitat
     }
   }
 
+  async function revoke(invitation: TripInvitation) {
+    try {
+      await revokeInvitation(client, invitation.id);
+      setInvitations(current => current.map(item => item.id === invitation.id ? { ...item, revoked_at: new Date().toISOString() } : item));
+      setMessage('Invitation revoked.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not revoke invitation.');
+    }
+  }
+
   return <section className="panel">
     <h2>Invite your crew</h2>
     <p>Invitations are tied to a specific email address and expire after 14 days.</p>
@@ -52,6 +62,7 @@ export default function TripInvitations({ client, tripId, ownerId }: TripInvitat
           try { await navigator.clipboard.writeText(link); setMessage('Invitation link copied.'); }
           catch { setMessage(link); }
         }}>Copy invitation link</button>
+        <button onClick={() => void revoke(invite)}>Revoke link</button>
       </div>
     )}
   </section>;

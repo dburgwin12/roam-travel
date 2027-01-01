@@ -35,3 +35,9 @@ export async function acceptInvitation(client: SupabaseClient, invitationId: str
   if (error) throw error;
   return invitation.trip_id;
 }
+
+export async function revokeInvitation(client: SupabaseClient, invitationId: string): Promise<void> {
+  const { error } = await client.from('trip_invitations')
+    .update({ revoked_at: new Date().toISOString() }).eq('id', invitationId).select('id').single();
+  if (error) throw error;
+}

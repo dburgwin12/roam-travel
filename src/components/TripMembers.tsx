@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { changeMemberRole, getTripMembers } from '@/lib/trips';
+import { changeMemberRole, getTripMembers, removeTripMember } from '@/lib/trips';
 import type { TripMember } from '@/types/trips';
 
 interface Props { client: SupabaseClient; tripId: string; isOwner: boolean; }
@@ -9,6 +9,7 @@ interface Props { client: SupabaseClient; tripId: string; isOwner: boolean; }
 export default function TripMembers({ client, tripId, isOwner }: Props) {
   const [members, setMembers] = useState<TripMember[]>([]);
   const [message, setMessage] = useState('');
+  const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -28,6 +29,17 @@ export default function TripMembers({ client, tripId, isOwner }: Props) {
     }
   }
 
+  async function removeMember(member: TripMember) {
+    try {
+      await removeTripMember(client, tripId, member.user_id);
+      setMembers(current => current.filter(item => item.user_id !== member.user_id));
+      setPendingRemoval(null);
+      setMessage('Member removed and their old invitation revoked.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not remove member.');
+    }
+  }
+
   return <section className="panel">
     <h2>Travel crew</h2>
     <p>Only the trip owner can change roles.</p>
@@ -38,6 +50,9 @@ export default function TripMembers({ client, tripId, isOwner }: Props) {
         <option value="member">Member</option>
         <option value="co_organizer">Co-organizer</option>
       </select> : <span className="status">{member.role.replace('_', '-')}</span>}
+      {isOwner && member.role === 'member' && (pendingRemoval === member.user_id
+        ? <div><p>Remove access to this trip?</p><button onClick={() => void removeMember(member)}>Confirm removal</button><button onClick={() => setPendingRemoval(null)}>Cancel</button></div>
+        : <button onClick={() => setPendingRemoval(member.user_id)}>Remove member</button>)}
     </div>)}
     {message && <p role="status">{message}</p>}
   </section>;

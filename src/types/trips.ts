@@ -30,6 +30,7 @@ export interface ActivitySuggestion {
   status: SuggestionStatus;
   reviewed_by: string | null;
   reviewed_at: string | null;
+  experience_votes?: ActivityVote[];
 }
 
 export interface ActivityVote {

@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
+import { safeAuthDestination } from '@/lib/auth-destination';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,8 +20,11 @@ export default function LoginPage() {
     if (!client) { setMessage('Supabase is not configured yet.'); return; }
     setBusy(true);
     setMessage('');
+    const next = safeAuthDestination(new URLSearchParams(window.location.search).get('next'));
+    const callback = new URL('/auth/callback', window.location.origin);
+    callback.searchParams.set('next', next);
     const { data, error } = createAccount
-      ? await client.auth.signUp({ email, password })
+      ? await client.auth.signUp({ email, password, options: { emailRedirectTo: callback.toString() } })
       : await client.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (error) { setMessage(error.message); return; }
@@ -28,7 +32,7 @@ export default function LoginPage() {
       setMessage('Check your email to confirm your account, then sign in.');
       return;
     }
-    router.push('/dashboard');
+    router.push(next);
     router.refresh();
   }
 

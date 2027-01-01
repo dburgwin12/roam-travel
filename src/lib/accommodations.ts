@@ -59,6 +59,6 @@ export async function reviewAccommodation(
   status: 'confirmed' | 'rejected'
 ): Promise<void> {
   const { error } = await client.from('trip_accommodations')
-    .update({ status }).eq('id', accommodationId);
+    .update({ status }).eq('id', accommodationId).select('id').single();
   if (error) throw error;
 }

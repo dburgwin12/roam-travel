@@ -25,3 +25,7 @@ All tables have RLS enabled. Published experiences are publicly readable; privat
 ## Next
 
 Add authentication UI and SSR session handling, implement trip CRUD and itinerary persistence, then build secure invitation and group voting flows. Keep UI components small and clearly named.
+
+## Current migration history and testing
+
+The original hosted migration SQL is recorded under `supabase/migrations/`. This replaces the initial planning status above: current Roam has profiles, trips, memberships, experiences, itinerary suggestions, votes, accommodation suggestions, email-bound invitations and personal bookings. Use the migrations in order; the hosted project already contains their corresponding versions. `supabase/tests/` contains transaction-scoped regression checks. No test data is retained.

@@ -18,7 +18,7 @@ export default function AcceptInvitationPage() {
     setBusy(true);
     const { data } = await client.auth.getUser();
     if (!data.user) {
-      setMessage('Sign in with the email address that received the invitation, then return to this link.');
+      setMessage('Sign in with the email address that received the invitation to continue.');
       setBusy(false);
       return;
     }
@@ -38,6 +38,6 @@ export default function AcceptInvitationPage() {
     <p>Join your crew&apos;s trip using the verified email address your organizer invited.</p>
     <button className="primary" onClick={joinTrip} disabled={busy}>{busy ? 'Joining…' : 'Join group trip'}</button>
     {message && <p role="status">{message}</p>}
-    <p><Link href="/login">Sign in or create an account</Link></p>
+    <p><Link href={`/login?next=${encodeURIComponent(`/invite/${invitationId}`)}`}>Sign in or create an account</Link></p>
   </section></main>;
 }

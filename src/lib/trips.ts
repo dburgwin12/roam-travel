@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { ActivitySuggestion, GroupTrip, TripMember, VoteChoice } from '@/types/trips';
+import type { ActivitySuggestion, ActivityVote, GroupTrip, TripMember, VoteChoice } from '@/types/trips';
 
 /**
  * All writes use the signed-in user's Supabase client.
@@ -28,9 +28,9 @@ export async function getMyTrips(client: SupabaseClient, userId: string): Promis
 
 export async function getTripSuggestions(client: SupabaseClient, tripId: string): Promise<ActivitySuggestion[]> {
   const { data, error } = await client
-    .from('itinerary_items').select('*').eq('trip_id', tripId).order('created_at');
+    .from('itinerary_items').select('*, experience_votes(itinerary_item_id,user_id,choice)').eq('trip_id', tripId).order('created_at');
   if (error) throw error;
-  return data ?? [];
+  return (data ?? []).map(item => ({ ...item, experience_votes: (item.experience_votes ?? []) as ActivityVote[] }));
 }
 
 export async function suggestActivity(
@@ -53,7 +53,7 @@ export async function reviewActivity(
   decision: 'approved' | 'rejected'
 ): Promise<void> {
   const { error } = await client.from('itinerary_items')
-    .update({ status: decision }).eq('id', suggestionId);
+    .update({ status: decision }).eq('id', suggestionId).select('id').single();
   if (error) throw error;
 }
 
@@ -75,7 +75,7 @@ export async function changeMemberRole(
   role: 'co_organizer' | 'member'
 ): Promise<void> {
   const { error } = await client.from('trip_members')
-    .update({ role }).eq('trip_id', tripId).eq('user_id', userId);
+    .update({ role }).eq('trip_id', tripId).eq('user_id', userId).select('user_id').single();
   if (error) throw error;
 }
 
@@ -84,4 +84,11 @@ export async function getTripMembers(client: SupabaseClient, tripId: string): Pr
     .select('*').eq('trip_id', tripId);
   if (error) throw error;
   return data ?? [];
+}
+
+/** The database permits owner removal and revokes the removed member's invitation. */
+export async function removeTripMember(client: SupabaseClient, tripId: string, userId: string): Promise<void> {
+  const { error } = await client.from('trip_members')
+    .delete().eq('trip_id', tripId).eq('user_id', userId).select('user_id').single();
+  if (error) throw error;
 }

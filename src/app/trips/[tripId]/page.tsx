@@ -66,23 +66,23 @@ export default function TripPage() {
 
   async function runAction(action: () => Promise<unknown>) {
     setMessage('');
-    try { await action(); await refreshData(); }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Something went wrong.'); }
+    try { await action(); await refreshData(); return true; }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Something went wrong.'); return false; }
   }
 
   async function addActivity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!client || !user) return;
-    await runAction(() => suggestActivity(client, params.tripId, user.id, activity));
-    setActivity('');
+    if (await runAction(() => suggestActivity(client, params.tripId, user.id, activity))) setActivity('');
   }
 
   async function addAccommodation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!client || !user) return;
-    await runAction(() => suggestAccommodation(client, params.tripId, user.id, { name: propertyName, listingUrl: propertyUrl }));
-    setPropertyName('');
-    setPropertyUrl('');
+    if (await runAction(() => suggestAccommodation(client, params.tripId, user.id, { name: propertyName, listingUrl: propertyUrl }))) {
+      setPropertyName('');
+      setPropertyUrl('');
+    }
   }
 
   if (loading) return <main className="dashboard container">Loading trip…</main>;
@@ -95,11 +95,12 @@ export default function TripPage() {
     <div className="dashboardgrid">
       <section className="panel"><h2>Suggest an activity</h2>
         <form onSubmit={addActivity}><label htmlFor="activity">What should we do?</label><input id="activity" required value={activity} onChange={event => setActivity(event.target.value)} placeholder="Rosario Islands boat tour" /><button className="primary">Submit suggestion</button></form>
-        <h3>Group suggestions</h3>
+        <h3>Group suggestions &amp; itinerary</h3>
         {suggestions.length === 0 && <p>No suggestions yet. Be the first!</p>}
         {suggestions.map(item => <article className="listentry" key={item.id}><strong>{item.title}</strong><span className="status">{item.status}</span>
+          <p className="status" aria-label="Group votes">{(['yes', 'maybe', 'no'] as VoteChoice[]).map(choice => `${choice}: ${(item.experience_votes ?? []).filter(vote => vote.choice === choice).length}`).join(' · ')}</p>
           {item.status === 'suggested' && <div className="actions">
-            {(['yes','maybe','no'] as VoteChoice[]).map(choice => <button key={choice} onClick={() => client && user && runAction(() => voteOnActivity(client, item.id, user.id, choice))}>{choice === 'yes' ? "I'm in" : choice === 'no' ? 'Pass' : 'Maybe'}</button>)}
+            {(['yes','maybe','no'] as VoteChoice[]).map(choice => <button key={choice} aria-pressed={item.experience_votes?.some(vote => vote.user_id === user?.id && vote.choice === choice) ?? false} onClick={() => client && user && runAction(() => voteOnActivity(client, item.id, user.id, choice))}>{choice === 'yes' ? "I'm in" : choice === 'no' ? 'Pass' : 'Maybe'}</button>)}
             {canApprove && <><button onClick={() => client && runAction(() => reviewActivity(client, item.id, 'approved'))}>Approve</button><button onClick={() => client && runAction(() => reviewActivity(client, item.id, 'rejected'))}>Reject</button></>}
           </div>}
         </article>)}

@@ -1,5 +1,5 @@
-import '../dashboard/dashboard.css';
 'use client';
+import '../dashboard/dashboard.css';
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';

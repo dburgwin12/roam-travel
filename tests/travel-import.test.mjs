@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { classifyTravelUrl, parseTravelDetails } from '../src/lib/travel-import.ts';
+
+test('public Airbnb listings are canonicalized without booking or tracking parameters', () => {
+  assert.deepEqual(
+    classifyTravelUrl('https://www.airbnb.com/rooms/123456789?check_in=2027-06-01&invite_token=secret#fragment'),
+    { kind: 'airbnb-listing', url: 'https://www.airbnb.com/rooms/123456789' },
+  );
+  assert.deepEqual(classifyTravelUrl('https://airbnb.co.uk/rooms/123/'), {
+    kind: 'airbnb-listing', url: 'https://www.airbnb.co.uk/rooms/123',
+  });
+});
+
+test('Airbnb reservation and invitation paths are recognized without returning private tokens', () => {
+  for (const url of [
+    'https://www.airbnb.com/trips/v1/reservation-details/secret',
+    'https://www.airbnb.com/reservation/secret?access_token=secret',
+    'https://www.airbnb.com/slink/private-code',
+    'https://www.airbnb.com/receipt/secret',
+    'https://abnb.me/share-token',
+  ]) {
+    assert.deepEqual(classifyTravelUrl(url), { kind: 'airbnb-reservation' }, url);
+  }
+});
+
+test('public activity links preserve the page path but strip parameters and fragments', () => {
+  assert.deepEqual(classifyTravelUrl('https://www.viator.com/tours/Cartagena/Boat-Day/d4498-100P1?email=qa%40example.com#hash'), {
+    kind: 'public', url: 'https://www.viator.com/tours/Cartagena/Boat-Day/d4498-100P1',
+  });
+});
+
+test('malicious, private, credential-bearing and malformed URLs are refused', () => {
+  for (const url of [
+    '',
+    'http://www.airbnb.com/rooms/123',
+    'javascript:alert(1)',
+    'data:text/html,test',
+    'https://airbnb.com.evil.com/rooms/123',
+    'https://evil.airbnb.com/rooms/123',
+    'https://airbnb.fake/rooms/123',
+    'https://airbnb.com@evil.com/rooms/123',
+    'https://user:secret@www.viator.com/tours/123',
+    'https://www.airbnb.com./rooms/123',
+    'https://www.airbnb.com:8443/rooms/123',
+    'https://www.airbnb.com/rooms%2f123',
+    'https://abnb.me.evil.com/path',
+    'https://localhost/trips',
+    'https://127.0.0.1/trips',
+    'https://2130706433/trips',
+    'https://169.254.169.254/latest/meta-data',
+    'https://[::1]/path',
+    'https://backend.internal/metadata',
+    'https://provider.com/account/invite',
+    'https://provider.com/checkout/confirmation',
+    'https://provider.com/tour/booking-confirmation/code',
+    'https://provider.com/tour/invalid%ZZ',
+    'https://provider.com\\evil',
+    'https://provider.com/tour\n/path',
+  ]) {
+    assert.deepEqual(classifyTravelUrl(url), { kind: 'invalid' }, url);
+  }
+});
+
+test('extract explicitly labeled accommodation confirmation fields with no raw text or secrets', () => {
+  const input = [
+    'Property name: Casa Verde',
+    'Location: Cartagena, Colombia',
+    'Guest name: A private person',
+    'Check-in: Fri, Jun 11, 2027',
+    'Check-out',
+    'Wed, Jun 16, 2027 at 11:00 AM',
+    '8 guests · 4 bedrooms · 2.5 baths',
+    'Nightly rate: USD 250',
+    'Grand total: USD 1,450.25',
+    'Amount paid: USD 500',
+    'Confirmation code: A123456',
+    'Door code: 1234',
+    'Email: private@example.com',
+    'Check-in instructions: use PIN 4321',
+  ].join('\n');
+  assert.deepEqual(parseTravelDetails(input), {
+    name: 'Casa Verde', location: 'Cartagena, Colombia', checkIn: '2027-06-11',
+    checkOut: '2027-06-16', bedrooms: 4, bathrooms: 2.5, guests: 8,
+    price: 1450.25, currency: 'USD',
+  });
+});
+
+test('support labeled activity details, currencies, dates and blank fields', () => {
+  assert.deepEqual(parseTravelDetails([
+    'Activity name',
+    'Islands boat tour',
+    'Price per person (COP): 350.000',
+    'Duration: 8 hours',
+    'Meeting point: Cartagena marina',
+    'Description: Morning boat tour with lunch.',
+  ].join('\n')), {
+    name: 'Islands boat tour', location: 'Cartagena marina', duration: '8 hours',
+    description: 'Morning boat tour with lunch.', price: 350000, currency: 'COP',
+  });
+  assert.deepEqual(parseTravelDetails('Total — 1 234,50 EUR\nCheck-in: 15 May 2027\nCheck-out: 2027-05-20'), {
+    checkIn: '2027-05-15', checkOut: '2027-05-20', price: 1234.5, currency: 'EUR',
+  });
+  assert.deepEqual(parseTravelDetails('Price: $75'), { price: 75 });
+  assert.deepEqual(parseTravelDetails('Price: US$75.50 per person'), { price: 75.5, currency: 'USD' });
+  assert.deepEqual(parseTravelDetails('Price: 0\nCurrency: EUR'), { price: 0, currency: 'EUR' });
+});
+
+test('avoid guessing ambiguous date formats, relative dates, conflicting amounts or currencies', () => {
+  assert.deepEqual(parseTravelDetails('Check-in: 06/07/2027\nCheck-out: June 9'), {});
+  assert.deepEqual(parseTravelDetails('Check-in: February 30, 2027\nCheck-out: 2027-13-01'), {});
+  assert.deepEqual(parseTravelDetails('Check-in: 2027-06-10\nCheck-out: 2027-06-09'), {});
+  assert.deepEqual(parseTravelDetails('Check-in: 13/06/2027\nCheck-out: 06/15/2027'), { checkIn: '2027-06-13', checkOut: '2027-06-15' });
+  assert.deepEqual(parseTravelDetails('Price: USD 100–200\nNightly rate: USD 25\nSubtotal: USD 90'), {});
+  const result = parseTravelDetails('Total: USD 50\nTotal: USD 60');
+  assert.ok(result.price === undefined);
+  assert.equal(result.currency, 'USD');
+  assert.deepEqual(parseTravelDetails('Price: USD 75\nCurrency: EUR'), {});
+  assert.deepEqual(parseTravelDetails('Bedrooms: 2\nBedrooms: 3\nGuests: 0'), {});
+});
+
+test('reject sensitive content even if accidentally included in an editable field', () => {
+  assert.deepEqual(parseTravelDetails([
+    'Name: example@gmail.com',
+    'Location: private https://example.com/reservation/abc',
+    'Description: door code 4321',
+    'Description: password hunter2',
+    'Duration: See https://evil.com',
+    'Check-in instructions: Use lockbox 1234',
+    'Some arbitrary text 6 guests',
+    'Guest name: Private guest',
+  ].join('\n')), {});
+});

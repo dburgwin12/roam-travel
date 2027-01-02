@@ -10,15 +10,15 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000. The discovery experience and in-memory itinerary work without Supabase credentials. Plans reset on refresh until persistence is connected.
+Open http://localhost:3000. The illustrative landing-page discovery works without Supabase credentials. Signed-in trips use Supabase for real persistence.
 
 ## Stack
 
-Next.js App Router, TypeScript, React, Supabase (planned auth and persistence), Vercel.
+Next.js App Router, TypeScript, React, Supabase auth, database and private photo storage, Vercel.
 
 ## Supabase
 
-Create a **new** Supabase project for Roam. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` locally and in Vercel. Do not commit `.env.local`. A database schema and group invitations are planned next; the UI currently uses demo data.
+Create a **new** Supabase project for Roam. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` locally and in Vercel. Do not commit `.env.local`. The feature preview uses the dedicated Roam database, secure invitations and role-based access.
 
 ## Deploy
 
@@ -26,4 +26,4 @@ Import `dburgwin12/roam-travel` as a **new** Vercel project, select Next.js, and
 
 ## Status
 
-Initial prototype: responsive landing page, experience discovery, category and text filters, favorites, itinerary add/remove, and invitation placeholder. Prices and experiences are illustrative, not live bookings. Photos are illustrative external Unsplash images.
+The signed-in preview supports real group trips, secure invitations, organizer approvals, activity voting, accommodations, password recovery, and deterministic [travel imports](docs/travel-imports.md). Landing-page prices and experiences are illustrative, not live bookings. No production launch or paid services are assumed.

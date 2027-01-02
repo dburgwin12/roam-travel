@@ -1,126 +1,163 @@
 'use client';
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Compass, House, MapPin, Plus, Users, Plane, Clock, CircleCheck, Pencil, ExternalLink } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
 import TripInvitations from '@/components/TripInvitations';
 import TripMembers from '@/components/TripMembers';
 import PersonalBookings from '@/components/PersonalBookings';
 import TripSettings from '@/components/TripSettings';
-import { getTripSuggestions, reviewActivity, suggestActivity, voteOnActivity } from '@/lib/trips';
-import { getTripAccommodations, reviewAccommodation, suggestAccommodation } from '@/lib/accommodations';
+import TravelDetailsForm from '@/components/TravelDetailsForm';
+import TripPhoto from '@/components/TripPhoto';
+import { getTripSuggestions, reviewActivity, suggestActivity, updateActivity, voteOnActivity } from '@/lib/trips';
+import { getTripAccommodations, reviewAccommodation, suggestAccommodation, updateAccommodation } from '@/lib/accommodations';
+import { classifyTravelUrl } from '@/lib/travel-import';
 import type { ActivitySuggestion, GroupTrip, TripRole, VoteChoice } from '@/types/trips';
 import type { TripAccommodation } from '@/types/accommodations';
+import './trip.css';
+
+type Tab='home'|'stay'|'plans'|'crew';
+type Editor={kind:'stay';existing?:TripAccommodation}|{kind:'activity';existing?:ActivitySuggestion};
+const tabs = [{id:'home',label:'Home',icon:House},{id:'stay',label:'Stay',icon:BedDouble},{id:'plans',label:'Plans',icon:Compass},{id:'crew',label:'Crew',icon:Users}] as const;
+function dateLabel(date:string|null) {
+  return date?new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'Not set';
+}
+function priceLabel(amount:number|null|undefined,currency:string) {
+  if(amount===null||amount===undefined)return 'Price TBD';
+  try{return new Intl.NumberFormat('en-US',{style:'currency',currency,maximumFractionDigits:2}).format(amount);}catch{return currency+' '+amount;}
+}
+function publicLink(raw:string|null|undefined) {
+  if(!raw)return undefined;
+  const link=classifyTravelUrl(raw);
+  return link.kind==='airbnb-listing'||link.kind==='public'?link.url:undefined;
+}
 
 export default function TripPage() {
-  const params = useParams<{ tripId: string }>();
-  const router = useRouter();
-  const client = getSupabaseBrowserClient();
-  const [user, setUser] = useState<User | null>(null);
-  const [trip, setTrip] = useState<GroupTrip | null>(null);
-  const [role, setRole] = useState<TripRole>('member');
-  const [suggestions, setSuggestions] = useState<ActivitySuggestion[]>([]);
-  const [accommodations, setAccommodations] = useState<TripAccommodation[]>([]);
-  const [activity, setActivity] = useState('');
-  const [propertyName, setPropertyName] = useState('');
-  const [propertyUrl, setPropertyUrl] = useState('');
-  const [message, setMessage] = useState('');
-  const [loading, setLoading] = useState(true);
-  const canApprove = role === 'owner' || role === 'co_organizer';
+  const params=useParams<{tripId:string}>();
+  const router=useRouter();
+  const client=getSupabaseBrowserClient();
+  const [user,setUser]=useState<User|null>(null);
+  const [trip,setTrip]=useState<GroupTrip|null>(null);
+  const [role,setRole]=useState<TripRole>('member');
+  const [suggestions,setSuggestions]=useState<ActivitySuggestion[]>([]);
+  const [accommodations,setAccommodations]=useState<TripAccommodation[]>([]);
+  const [tab,setTab]=useState<Tab>('home');
+  const [editor,setEditor]=useState<Editor|null>(null);
+  const [message,setMessage]=useState('');
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const canApprove=role==='owner'||role==='co_organizer';
 
-  async function refreshData() {
-    if (!client) return;
-    const [activities, stays] = await Promise.all([
-      getTripSuggestions(client, params.tripId),
-      getTripAccommodations(client, params.tripId)
-    ]);
-    setSuggestions(activities);
-    setAccommodations(stays);
+  async function refreshData(){
+    if(!client)return;
+    const [activities,stays]=await Promise.all([getTripSuggestions(client,params.tripId),getTripAccommodations(client,params.tripId)]);
+    setSuggestions(activities);setAccommodations(stays);
   }
-
-  useEffect(() => {
-    if (!client) { setMessage('Supabase is not configured.'); setLoading(false); return; }
-    let active = true;
-    async function load() {
-      const { data: auth } = await client!.auth.getUser();
-      if (!active) return;
-      if (!auth.user) { router.replace('/login'); return; }
+  useEffect(()=>{
+    if(!client){setMessage('Supabase is not configured.');setLoading(false);return;}
+    let active=true;
+    async function load(){
+      const {data:auth}=await client!.auth.getUser();
+      if(!active)return;
+      if(!auth.user){router.replace('/login');return;}
       setUser(auth.user);
-      const { data: tripData, error } = await client!.from('trips').select('*').eq('id', params.tripId).single();
-      if (error || !tripData) { setMessage('Trip not found or you do not have access.'); setLoading(false); return; }
+      const {data:tripData,error}=await client!.from('trips').select('*').eq('id',params.tripId).single();
+      if(!active)return;
+      if(error||!tripData){setMessage('Trip not found or you do not have access.');setLoading(false);return;}
       setTrip(tripData);
-      if (tripData.owner_id === auth.user.id) setRole('owner');
-      else {
-        const { data: membership } = await client!.from('trip_members').select('role').eq('trip_id', params.tripId).eq('user_id', auth.user.id).single();
-        setRole(membership?.role === 'co_organizer' ? 'co_organizer' : 'member');
-      }
-      try { await refreshData(); } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not load trip details.'); }
-      if (active) setLoading(false);
+      if(tripData.owner_id===auth.user.id)setRole('owner');
+      else {const {data:membership}=await client!.from('trip_members').select('role').eq('trip_id',params.tripId).eq('user_id',auth.user.id).single();if(active)setRole(membership?.role==='co_organizer'?'co_organizer':'member');}
+      try{await refreshData();}catch(error){if(active)setMessage(error instanceof Error?error.message:'Could not load trip details.');}
+      if(active)setLoading(false);
     }
-    void load();
-    return () => { active = false; };
-  // The trip id determines which data is loaded.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.tripId, router]);
-
-  async function runAction(action: () => Promise<unknown>) {
-    setMessage('');
-    try { await action(); await refreshData(); return true; }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Something went wrong.'); return false; }
+    void load();return()=>{active=false;};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[params.tripId,router,client]);
+  async function runAction(action:()=>Promise<unknown>){
+    setMessage('');setSaving(true);
+    try{await action();await refreshData();}
+    catch(error){setMessage(error instanceof Error?error.message:'Something went wrong.');}
+    finally{setSaving(false);}
   }
-
-  async function addActivity(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!client || !user) return;
-    if (await runAction(() => suggestActivity(client, params.tripId, user.id, activity))) setActivity('');
+  function openTab(next:Tab){setTab(next);setEditor(null);setMessage('');}
+  function openEditor(value:Editor){setEditor(value);setMessage('');setTab(value.kind==='stay'?'stay':'plans');}
+  async function afterSave(){
+    setEditor(null);
+    try{await refreshData();setMessage('Saved to your group trip.');}
+    catch{setMessage('Saved, but the trip could not refresh. Reopen this trip to see the change.');}
   }
+  if(loading)return <main className="dashboard container"><p>Loading your trip…</p></main>;
+  if(!trip||!client||!user)return <main className="dashboard container"><Link href="/dashboard">← All trips</Link><p>{message||'Trip not available.'}</p></main>;
+  const confirmed=accommodations.find(a=>a.status==='confirmed');
+  const approved=suggestions.filter(a=>a.status==='approved');
+  const pending=suggestions.filter(a=>a.status==='suggested');
+  const stayPending=accommodations.filter(a=>a.status==='suggested');
+  const cartagena=/cartagena/i.test(trip.destination);
+  const currentClient=client;
+  const currentUser=user;
 
-  async function addAccommodation(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!client || !user) return;
-    if (await runAction(() => suggestAccommodation(client, params.tripId, user.id, { name: propertyName, listingUrl: propertyUrl }))) {
-      setPropertyName('');
-      setPropertyUrl('');
-    }
+  function renderActivityCard(item:ActivitySuggestion,compact=false){
+    const source=publicLink(item.source_url);
+    const votes=item.experience_votes??[];
+    const canEdit=canApprove||(item.created_by===currentUser.id&&item.status==='suggested');
+    return <article key={item.id} className="travel-card">
+      <TripPhoto key={item.image_path??'empty'} client={currentClient} path={item.image_path} kind="activity" alt={item.title}/>
+      <div className="travel-card-body"><div className="travel-card-top"><span className={'travel-pill '+item.status}>{item.status==='approved'?'Confirmed plan':item.status==='rejected'?'Not selected':'Open for voting'}</span>{canEdit&&!compact&&<button className="travel-icon-btn" aria-label={'Edit '+item.title} onClick={()=>openEditor({kind:'activity',existing:item})}><Pencil size={17}/></button>}</div>
+        <h3>{item.title}</h3>
+        {item.location&&<p className="travel-meta"><MapPin size={15}/>{item.location}</p>}
+        {item.duration&&<p className="travel-meta"><Clock size={15}/>{item.duration}</p>}
+        {item.scheduled_date&&<p className="travel-meta"><CalendarDays size={15}/>{dateLabel(item.scheduled_date)}</p>}
+        {item.notes&&<p className="travel-notes">{item.notes}</p>}
+        <div className="travel-card-price"><strong>{priceLabel(item.price_amount,item.price_currency||'USD')}</strong>{item.price_amount!==null&&item.price_amount!==undefined&&<small> estimate</small>}</div>
+        {source&&<a className="travel-source" target="_blank" rel="noopener noreferrer" href={source}>View source <ExternalLink size={14}/></a>}
+        <div className="travel-vote-summary" aria-label="Group votes">{(['yes','maybe','no'] as VoteChoice[]).map(choice=><span key={choice}>{choice==='yes'?'Going':choice==='maybe'?'Maybe':'Pass'} <b>{votes.filter(v=>v.choice===choice).length}</b></span>)}</div>
+        {!compact&&item.status==='suggested'&&<><div className="actions travel-votes">{(['yes','maybe','no'] as VoteChoice[]).map(choice=><button type="button" disabled={saving} aria-pressed={votes.some(v=>v.user_id===currentUser.id&&v.choice===choice)} key={choice} onClick={()=>void runAction(()=>voteOnActivity(currentClient,item.id,currentUser.id,choice))}>{choice==='yes'?"I'm in":choice==='maybe'?'Maybe':'Pass'}</button>)}</div>
+          {canApprove&&<div className="travel-review"><button disabled={saving} className="primary" onClick={()=>void runAction(()=>reviewActivity(currentClient,item.id,'approved'))}>Approve plan</button><button disabled={saving} className="travel-secondary" onClick={()=>void runAction(()=>reviewActivity(currentClient,item.id,'rejected'))}>Reject</button></div>}</>}
+      </div></article>;
   }
-
-  if (loading) return <main className="dashboard container">Loading trip…</main>;
-  if (!trip) return <main className="dashboard container"><Link href="/dashboard">← Dashboard</Link><p>{message}</p></main>;
-  return <main className="dashboard container">
-    <div className="dashboardnav"><Link className="brand" href="/dashboard">✳ roam.</Link><Link href="/dashboard">← All trips</Link></div>
-    <span className="kicker">{role.replace('_', '-').toUpperCase()} · GROUP TRIP</span>
-    <h1>{trip.title}</h1><p>{trip.destination} · Collaborate on your next adventure.</p>
-    {message && <p role="status" className="notice">{message}</p>}
-    <div className="dashboardgrid">
-      <section className="panel"><h2>Suggest an activity</h2>
-        <form onSubmit={addActivity}><label htmlFor="activity">What should we do?</label><input id="activity" required value={activity} onChange={event => setActivity(event.target.value)} placeholder="Rosario Islands boat tour" /><button className="primary">Submit suggestion</button></form>
-        <h3>Group suggestions &amp; itinerary</h3>
-        {suggestions.length === 0 && <p>No suggestions yet. Be the first!</p>}
-        {suggestions.map(item => <article className="listentry" key={item.id}><strong>{item.title}</strong><span className="status">{item.status}</span>
-          <p className="status" aria-label="Group votes">{(['yes', 'maybe', 'no'] as VoteChoice[]).map(choice => `${choice}: ${(item.experience_votes ?? []).filter(vote => vote.choice === choice).length}`).join(' · ')}</p>
-          {item.status === 'suggested' && <div className="actions">
-            {(['yes','maybe','no'] as VoteChoice[]).map(choice => <button key={choice} aria-pressed={item.experience_votes?.some(vote => vote.user_id === user?.id && vote.choice === choice) ?? false} onClick={() => client && user && runAction(() => voteOnActivity(client, item.id, user.id, choice))}>{choice === 'yes' ? "I'm in" : choice === 'no' ? 'Pass' : 'Maybe'}</button>)}
-            {canApprove && <><button onClick={() => client && runAction(() => reviewActivity(client, item.id, 'approved'))}>Approve</button><button onClick={() => client && runAction(() => reviewActivity(client, item.id, 'rejected'))}>Reject</button></>}
-          </div>}
-        </article>)}
-      </section>
-      <section className="panel"><h2>Group accommodation</h2>
-        <form onSubmit={addAccommodation}><label htmlFor="property">Property name</label><input id="property" required value={propertyName} onChange={event => setPropertyName(event.target.value)} placeholder="Cartagena villa" />
-        <label htmlFor="listing">Airbnb listing URL (optional)</label><input id="listing" type="url" value={propertyUrl} onChange={event => setPropertyUrl(event.target.value)} placeholder="https://www.airbnb.com/rooms/..." />
-        <button className="primary">Suggest accommodation</button></form>
-        <h3>Properties</h3>{accommodations.length === 0 && <p>No properties suggested yet.</p>}
-        {accommodations.map(stay => <article className="listentry" key={stay.id}><strong>{stay.name}</strong><span className="status">{stay.status}</span>
-          {stay.listing_url && <p><a href={stay.listing_url} target="_blank" rel="noopener noreferrer">View Airbnb listing ↗</a></p>}
-          {canApprove && stay.status === 'suggested' && <div className="actions">
-            <button onClick={() => client && runAction(() => reviewAccommodation(client, stay.id, 'confirmed'))}>Confirm stay</button>
-            <button onClick={() => client && runAction(() => reviewAccommodation(client, stay.id, 'rejected'))}>Reject</button>
-          </div>}
-        </article>)}
-      </section>
+  function renderStayCard(stay:TripAccommodation,compact=false){
+    const canEdit=canApprove||(stay.added_by===currentUser.id&&stay.status==='suggested');
+    const link=publicLink(stay.listing_url);
+    return <article key={stay.id} className="travel-card stay-card">
+      <TripPhoto key={stay.image_path??'empty'} client={currentClient} path={stay.image_path} kind="stay" alt={stay.name}/>
+      <div className="travel-card-body"><div className="travel-card-top"><span className={'travel-pill '+stay.status}>{stay.status==='confirmed'?'Confirmed stay':stay.status==='rejected'?'Not selected':'Suggested stay'}</span>{canEdit&&!compact&&<button className="travel-icon-btn" aria-label={'Edit '+stay.name} onClick={()=>openEditor({kind:'stay',existing:stay})}><Pencil size={17}/></button>}</div>
+        <h3>{stay.name}</h3>{stay.address&&<p className="travel-meta"><MapPin size={15}/>{stay.address}</p>}
+        <div className="travel-stay-facts"><span><BedDouble size={18}/><b>{stay.bedrooms??'—'}</b><small>Bedrooms</small></span><span><House size={18}/><b>{stay.bathrooms??'—'}</b><small>Baths</small></span><span><Users size={18}/><b>{stay.guest_capacity??'—'}</b><small>Guests</small></span></div>
+        {(stay.check_in||stay.check_out)&&<div className="travel-dates"><span>Check-in <strong>{dateLabel(stay.check_in)}</strong></span><span>Check-out <strong>{dateLabel(stay.check_out)}</strong></span></div>}
+        <div className="travel-card-price"><strong>{priceLabel(stay.total_price,stay.price_currency||'USD')}</strong>{stay.total_price!==null&&stay.total_price!==undefined&&<small> total stay</small>}</div>
+        {stay.notes&&<p className="travel-notes">{stay.notes}</p>}
+        {link&&<a className="travel-source" href={link} target="_blank" rel="noopener noreferrer">View Airbnb listing <ExternalLink size={14}/></a>}
+        {!compact&&canApprove&&stay.status==='suggested'&&<div className="travel-review"><button className="primary" disabled={saving||!!confirmed} onClick={()=>void runAction(()=>reviewAccommodation(currentClient,stay.id,'confirmed'))}>Confirm stay</button><button disabled={saving} className="travel-secondary" onClick={()=>void runAction(()=>reviewAccommodation(currentClient,stay.id,'rejected'))}>Reject</button></div>}
+      </div></article>;
+  }
+  return <main className="roam-trip">
+    <div className="roam-trip-inner">
+      <header className="travel-nav"><Link className="brand" href="/dashboard"><span className="brandmark">✳</span> roam<span className="branddot">.</span></Link><Link className="travel-back" href="/dashboard"><ArrowLeft size={16}/> All trips</Link></header>
+      <section className={'travel-hero '+(cartagena?'cartagena':'')}><div className="travel-hero-content"><div className="travel-hero-top"><span className="travel-hero-kicker">YOUR GROUP GETAWAY</span><span className="travel-role"><Users size={15}/>{role==='co_organizer'?'Co-organizer':role==='owner'?'Trip owner':'Traveler'}</span></div><div><span className="travel-hero-sub">Your next adventure</span><h1>{trip.title}</h1><p><MapPin size={17}/>{trip.destination}</p><p><CalendarDays size={17}/>{trip.start_date?dateLabel(trip.start_date)+(trip.end_date?' – '+dateLabel(trip.end_date):''):'Trip dates to be decided'}</p></div>{cartagena&&<small className="travel-hero-caption">Illustrative travel photo</small>}</div></section>
+      <nav className="travel-tabs" aria-label="Trip navigation">{tabs.map(({id,label,icon:Icon})=><button type="button" className={id===tab?'active':''} aria-current={id===tab?'page':undefined} key={id} onClick={()=>openTab(id)}><Icon size={20}/><span>{label}</span></button>)}</nav>
+      {message&&<p className="notice travel-notice" role="status">{message}</p>}
+      {tab==='home'&&<section className="travel-content">
+        <div className="travel-section-title"><div><span className="roam-eyebrow">THE GOOD STUFF STARTS HERE</span><h2>Your trip at a glance.</h2><p>Everything you and your crew are planning, in one place.</p></div></div>
+        <div className="travel-stats"><button onClick={()=>openTab('stay')}><House size={23}/><span><small>Your stay</small><strong>{confirmed?'Confirmed':stayPending.length?stayPending.length+' option'+(stayPending.length===1?'':'s'):'Not selected'}</strong></span><ArrowRight size={18}/></button><button onClick={()=>openTab('plans')}><Compass size={23}/><span><small>Confirmed plans</small><strong>{approved.length}</strong></span><ArrowRight size={18}/></button><button onClick={()=>openTab('plans')}><CircleCheck size={23}/><span><small>Waiting for votes</small><strong>{pending.length}</strong></span><ArrowRight size={18}/></button></div>
+        <div className="travel-section-title"><div><span className="roam-eyebrow">WHERE YOU’LL STAY</span><h2>Your group accommodation</h2></div><button className="travel-secondary" onClick={()=>openTab('stay')}>View stays <ArrowRight size={16}/></button></div>
+        {confirmed?<div className="travel-card-grid">{renderStayCard(confirmed,true)}</div>:<div className="travel-empty"><House size={33}/><div><h3>{stayPending.length?'Your crew is choosing a stay':'Find your home away from home'}</h3><p>{stayPending.length?'Compare suggestions and confirm the best fit.':'Suggest a property or bring in your booking confirmation.'}</p></div><button className="primary" onClick={()=>openEditor({kind:'stay'})}><Plus size={17}/> Add a stay</button></div>}
+        <div className="travel-section-title"><div><span className="roam-eyebrow">MEMORIES IN THE MAKING</span><h2>Discover your plans</h2></div><button className="travel-secondary" onClick={()=>openTab('plans')}>All plans <ArrowRight size={16}/></button></div>
+        {suggestions.filter(i=>i.status!=='rejected').length?<div className="travel-card-grid">{[...approved,...pending].slice(0,3).map(item=>renderActivityCard(item,true))}</div>:<div className="travel-empty"><Compass size={33}/><div><h3>Great adventures start with an idea</h3><p>Share an excursion, restaurant or activity with your crew.</p></div><button className="primary" onClick={()=>openEditor({kind:'activity'})}><Plus size={17}/> Suggest activity</button></div>}
+        <div className="travel-section-title"><div><span className="roam-eyebrow">GETTING THERE</span><h2><Plane size={24}/> Flights & personal bookings</h2></div></div>
+        <PersonalBookings client={client} tripId={params.tripId} userId={user.id}/>
+      </section>}
+      {tab==='stay'&&<section className="travel-content"><div className="travel-section-title"><div><span className="roam-eyebrow">STAY TOGETHER</span><h2>Find your perfect home base.</h2><p>Compare properties and share the details with your group.</p></div><button className="primary" onClick={()=>openEditor({kind:'stay'})}><Plus size={18}/> Add accommodation</button></div>
+        {editor?.kind==='stay'&&<TravelDetailsForm key={editor.existing?.id??'new-stay'} kind="stay" existing={editor.existing} client={client} tripId={params.tripId} userId={user.id} onCancel={()=>setEditor(null)} onSave={async value=>{if(editor.existing)await updateAccommodation(client,editor.existing.id,value);else await suggestAccommodation(client,params.tripId,user.id,value);await afterSave();}}/>}
+        {accommodations.length?<div className="travel-card-grid">{[...accommodations].sort((a,b)=>Number(b.status==='confirmed')-Number(a.status==='confirmed')).map(stay=>renderStayCard(stay))}</div>:!editor&&<div className="travel-empty"><House size={36}/><div><h3>No properties yet</h3><p>Add an Airbnb link, booking details or an accommodation suggestion.</p></div></div>}
+      </section>}
+      {tab==='plans'&&<section className="travel-content"><div className="travel-section-title"><div><span className="roam-eyebrow">THE ADVENTURE AWAITS</span><h2>Ideas worth sharing.</h2><p>Suggest excursions, vote together, and turn ideas into plans.</p></div><button className="primary" onClick={()=>openEditor({kind:'activity'})}><Plus size={18}/> Suggest activity</button></div>
+        {editor?.kind==='activity'&&<TravelDetailsForm key={editor.existing?.id??'new-activity'} kind="activity" existing={editor.existing} client={client} tripId={params.tripId} userId={user.id} onCancel={()=>setEditor(null)} onSave={async value=>{if(editor.existing)await updateActivity(client,editor.existing.id,value);else await suggestActivity(client,params.tripId,user.id,value);await afterSave();}}/>}
+        {suggestions.length?<div className="travel-card-grid">{[...approved,...pending,...suggestions.filter(x=>x.status==='rejected')].map(item=>renderActivityCard(item))}</div>:!editor&&<div className="travel-empty"><Compass size={36}/><div><h3>No activities suggested yet</h3><p>Add an excursion link or details to kick things off.</p></div></div>}
+      </section>}
+      {tab==='crew'&&<section className="travel-content"><div className="travel-section-title"><div><span className="roam-eyebrow">BETTER TOGETHER</span><h2>Your travel crew.</h2><p>Manage your trip, invitations and traveler roles.</p></div></div><div className="travel-crew-grid"><TripMembers client={client} tripId={params.tripId} isOwner={role==='owner'}/>{role==='owner'&&<TripInvitations client={client} tripId={params.tripId} ownerId={user.id}/>}</div>{role==='owner'&&<TripSettings client={client} trip={trip} onSaved={setTrip}/>}</section>}
+      <footer className="travel-footer"><span>✳ roam.</span> Made for the moments that matter.</footer>
     </div>
-    {client && user && <div className="dashboardgrid"><TripMembers client={client} tripId={params.tripId} isOwner={role === "owner"}/><PersonalBookings client={client} tripId={params.tripId} userId={user.id}/></div>}
-    {role === "owner" && client && <div style={{marginTop:24}}><TripSettings client={client} trip={trip} onSaved={setTrip}/></div>}
-    {role === "owner" && client && user && <div style={{marginTop:24}}><TripInvitations client={client} tripId={params.tripId} ownerId={user.id}/></div>}
   </main>;
 }

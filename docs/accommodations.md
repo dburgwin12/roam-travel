@@ -1,10 +1,10 @@
 # Group accommodation workflow
 
-The first release uses **manual accommodation entry plus an Airbnb listing link**. It does not connect to Airbnb accounts or claim to import booking information automatically.
+The preview supports rich accommodation cards, public Airbnb listing links, and deterministic import of user-provided confirmation text. Private reservation URLs are recognized but never fetched or saved. See [travel imports](travel-imports.md).
 
 ## Suggested workflow
 
-1. A trip member enters the Airbnb URL and property details.
+1. A trip member enters the Airbnb listing or reservation URL and property details, optionally importing pasted confirmation text and uploading a photo.
 2. Roam stores the entry as `suggested`.
 3. Organizers review the suggestion and mark it `confirmed` or `rejected`.
 4. All authenticated members of the trip can view the shared accommodation.
@@ -23,10 +23,8 @@ Do not store door codes, booking passwords, or sensitive reservation credentials
 
 ## Future work
 
-- Accommodation cards and suggestion form in the authenticated trip dashboard.
-- Confirmed property display on the home screen.
-- Comparison and voting on accommodation proposals.
-- Integration tests for role boundaries.
-- Optional listing metadata import, only through permitted methods.
+- Accommodation proposal voting beyond organizer confirmation.
+- Provider-specific listing metadata import only through authorized APIs.
+- Separate accounting for booking payments and installments.
 
 Database migration `add_group_accommodation_suggestions` was applied to the Roam Supabase project. RLS is enabled and security advisors returned zero findings.

@@ -26,6 +26,12 @@ export interface ActivitySuggestion {
   title: string;
   notes: string;
   scheduled_date: string | null;
+  source_url: string | null;
+  location: string | null;
+  price_amount: number | null;
+  price_currency: string;
+  duration: string | null;
+  image_path: string | null;
   created_by: string;
   status: SuggestionStatus;
   reviewed_by: string | null;
@@ -37,4 +43,16 @@ export interface ActivityVote {
   itinerary_item_id: string;
   user_id: string;
   choice: VoteChoice;
+}
+
+export interface NewActivity {
+  title: string;
+  sourceUrl?: string;
+  location?: string;
+  price?: number;
+  currency?: string;
+  duration?: string;
+  scheduledDate?: string;
+  imagePath?: string | null;
+  notes?: string;
 }

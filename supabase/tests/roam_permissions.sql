@@ -67,15 +67,23 @@ begin
   update public.experience_votes set choice='no' where itinerary_item_id=item and user_id=member_id;
   if not found then raise exception 'FAIL vote no'; end if;
   update public.experience_votes set choice='yes' where itinerary_item_id=item and user_id=member_id;
-  update public.itinerary_items set status='approved' where id=item;
-  if found then raise exception 'FAIL member approval'; end if;
+  begin
+    update public.itinerary_items set status='approved' where id=item;
+    if found then raise exception 'FAIL member approval'; end if;
+  exception when insufficient_privilege then null; end;
   begin
     insert into public.trip_accommodations(trip_id,added_by,name,status) values(trip,member_id,'Invalid lodging','confirmed');
     raise exception 'FAIL member direct stay confirmation';
   exception when insufficient_privilege then null; end;
   insert into public.trip_accommodations(id,trip_id,added_by,name) values(stay,trip,member_id,'QA accommodation');
-  update public.trip_accommodations set status='confirmed' where id=stay;
-  if found then raise exception 'FAIL member confirmed lodging'; end if;
+  begin
+    update public.trip_accommodations set status='confirmed' where id=stay;
+    if found then raise exception 'FAIL member confirmed lodging'; end if;
+  exception when insufficient_privilege then null; end;
+  update public.itinerary_items set price_amount=95,price_currency='USD',location='Cartagena Bay' where id=item;
+  if not found then raise exception 'FAIL creator cannot edit pending activity details'; end if;
+  update public.trip_accommodations set total_price=2400,bedrooms=4,bathrooms=2.5,guest_capacity=8 where id=stay;
+  if not found then raise exception 'FAIL creator cannot edit pending stay details'; end if;
   insert into public.personal_bookings(trip_id,user_id,kind,title,share_with_group) values(trip,member_id,'flight','QA private flight',false),(trip,member_id,'ticket','QA shared ticket',true);
   perform set_config('request.jwt.claims',jsonb_build_object('sub',co_id,'role','authenticated','email','roam-co@example.invalid')::text,true);
   insert into public.trip_members(trip_id,user_id,role) values(trip,co_id,'member');
@@ -95,6 +103,10 @@ begin
   update public.trip_accommodations set status='confirmed' where id=stay;
   if not found then raise exception 'FAIL organizer confirms lodging'; end if;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',member_id,'role','authenticated','email','roam-member@example.invalid')::text,true);
+  update public.itinerary_items set price_amount=2 where id=item;
+  if found then raise exception 'FAIL member can alter approved itinerary price'; end if;
+  update public.trip_accommodations set total_price=2 where id=stay;
+  if found then raise exception 'FAIL member can alter confirmed stay price'; end if;
   delete from public.itinerary_items where id=item;
   if found then raise exception 'FAIL member deleted confirmed itinerary'; end if;
   if not exists(select 1 from public.trip_accommodations where id=stay and status='confirmed') then raise exception 'FAIL confirmed stay hidden'; end if;

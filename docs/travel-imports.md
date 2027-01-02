@@ -1,0 +1,19 @@
+# Deterministic travel imports (preview)
+
+Roam's signed-in dashboard and trip workspace now use the photo-led travel design with Home, Stay, Plans, and Crew navigation. Actual records are displayed; empty trips do not show invented booking or expense data.
+
+## Stays
+
+- Enter an Airbnb public listing URL or private reservation/share URL.
+- Public listing IDs are normalized and saved as links. Reservation links are recognized, but not saved or fetched; they can contain access tokens and require Airbnb authentication.
+- Paste plain text from your confirmation, or load a local .txt file; the parser extracts explicitly labeled name, location, dates, total, currency, bedrooms, bathrooms, and guest capacity. Review all fields. Unavailable or ambiguous currency/dates remain for manual entry.
+- Upload a photo you are authorized to share. Roam re-encodes photos to remove EXIF metadata; private storage requires an authenticated member of that trip.
+- Organizer confirmation remains separate from a suggestion. Pending suggestions can be edited by their creator; only organizers may confirm or approve.
+
+## Activities
+
+Enter a public URL or paste the activity description or confirmation. An English Wikipedia article supports deterministic title and attributed short description import through its official API. Generic tour provider links are saved, but do not trigger scraping. Prices, location, duration, description, date and photos can be filled from pasted details or entered manually. Provider-specific live prices and imagery require separately authorized provider integration. No AI or paid service is used.
+
+## Privacy
+
+Never paste passwords, door codes or confirmation tokens into shared fields. Raw booking text stays in the browser, private URLs are discarded, and nothing is saved until the traveler reviews and submits. Uploaded images are downloaded with the signed-in user's access token instead of generating public URLs. Existing database role policies remain in effect with narrowly scoped pending-suggestion editing.

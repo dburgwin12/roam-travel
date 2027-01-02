@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:auth": "node --experimental-strip-types --test tests/auth-destination.test.mjs"
+    "test:auth": "node --experimental-strip-types --test tests/auth-destination.test.mjs",
+    "test:imports": "node --experimental-strip-types --test tests/travel-import.test.mjs tests/public-activity-import.test.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",

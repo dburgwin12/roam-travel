@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { ActivitySuggestion, ActivityVote, GroupTrip, TripMember, VoteChoice } from '@/types/trips';
+import type { ActivitySuggestion, ActivityVote, GroupTrip, NewActivity, TripMember, VoteChoice } from '@/types/trips';
 
 /**
  * All writes use the signed-in user's Supabase client.
@@ -33,18 +33,31 @@ export async function getTripSuggestions(client: SupabaseClient, tripId: string)
   return (data ?? []).map(item => ({ ...item, experience_votes: (item.experience_votes ?? []) as ActivityVote[] }));
 }
 
+function activityFields(activity: NewActivity) {
+  return {
+    title: activity.title.trim(), notes: activity.notes ?? '',
+    source_url: activity.sourceUrl || null, location: activity.location || null,
+    price_amount: activity.price ?? null, price_currency: activity.currency || 'USD',
+    duration: activity.duration || null, scheduled_date: activity.scheduledDate || null,
+    image_path: activity.imagePath || null,
+  };
+}
+
 export async function suggestActivity(
-  client: SupabaseClient,
-  tripId: string,
-  userId: string,
-  title: string,
-  notes = ''
+  client: SupabaseClient, tripId: string, userId: string,
+  input: NewActivity | string, notes = ''
 ): Promise<ActivitySuggestion> {
+  const activity = typeof input === 'string' ? { title: input, notes } : input;
   const { data, error } = await client.from('itinerary_items')
-    .insert({ trip_id: tripId, created_by: userId, title: title.trim(), notes, status: 'suggested' })
+    .insert({ ...activityFields(activity), trip_id: tripId, created_by: userId, status: 'suggested' })
     .select('*').single();
   if (error) throw error;
   return data;
+}
+
+export async function updateActivity(client: SupabaseClient, id: string, activity: NewActivity): Promise<void> {
+  const { error } = await client.from('itinerary_items').update(activityFields(activity)).eq('id', id).select('id').single();
+  if (error) throw error;
 }
 
 export async function reviewActivity(

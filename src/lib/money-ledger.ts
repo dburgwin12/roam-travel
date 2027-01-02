@@ -7,7 +7,7 @@ export type MoneyExpense = {
   id: string; trip_id: string; payer_id: string; title: string;
   kind: 'expense' | 'stay'; source_stay_id: string | null;
   currency: string; amount_cents: number; split_mode: 'equal' | 'custom';
-  shares: MoneyShare[]; created_at: string;
+  shares: MoneyShare[]; created_at: string; split_revision?:number;
 };
 export type MoneySettlement = {
   id: string; trip_id: string; payer_id: string; recipient_id: string;
@@ -16,6 +16,10 @@ export type MoneySettlement = {
   purpose: 'deposit' | 'payment'; source_stay_id: string | null;
   currency: string; amount_cents: number; note: string | null;
   created_at: string; reviewed_at: string | null;
+};
+export type MoneyStayRevision={
+  id:string; trip_id:string; expense_id:string; revision:number; changed_by:string; changed_at:string;
+  previous_shares:MoneyShare[]; revised_shares:MoneyShare[];
 };
 export type MoneyBalance = { debtor_id: string; creditor_id: string; currency: string; amount_cents: number };
 export type MoneyPerson = { user_id: string; display_name: string };
@@ -142,20 +146,58 @@ export function paymentReviewAllowed(payment: MoneySettlement, userId: string): 
     [payment.payer_id, payment.recipient_id].includes(userId);
 }
 
+export function pendingPairPayments(settlements: readonly MoneySettlement[],payer:string,recipient:string,currency:string){
+  const pending=new Map<string,number>();
+  for(const s of settlements) if(s.status==='pending'&&s.payer_id===payer&&s.recipient_id===recipient&&s.currency===currency)pending.set(s.id,s.amount_cents);
+  return [...pending.values()].reduce(sumExact,0);
+}
 export function stayDepositSummary(expense: MoneyExpense, settlements: readonly MoneySettlement[]) {
   if (expense.kind !== 'stay' || !expense.source_stay_id) throw new Error('Expected a recorded stay split.');
-  return expense.shares.map(share => {
-    const deposits = new Map<string, number>();
+  const selected=new Map(expense.shares.map(share=>[share.user_id,share.amount_cents]));
+  const rows=new Map(expense.shares.map(share=>[share.user_id,share.amount_cents]));
+  // Preserve a visible row for a previously selected traveler who paid or
+  // reported a deposit; no hidden credit or debt reassignment on re-split.
+  for(const item of settlements)if(
+    ['confirmed','pending'].includes(item.status)&&item.purpose==='deposit'&&item.source_stay_id===expense.source_stay_id&&
+    item.currency===expense.currency&&item.recipient_id===expense.payer_id&&!rows.has(item.payer_id)
+  )rows.set(item.payer_id,0);
+  return [...rows].map(([user_id,amount_cents]) => {
+    const deposits = new Map<string, number>(), pending=new Map<string,number>();
     for (const item of settlements) {
-      if (item.status === 'confirmed' && item.purpose === 'deposit' &&
-          item.source_stay_id === expense.source_stay_id && item.currency === expense.currency &&
-          item.payer_id === share.user_id && item.recipient_id === expense.payer_id &&
-          item.reviewed_by && item.reviewed_by !== item.created_by &&
-          [item.payer_id, item.recipient_id].includes(item.reviewed_by) &&
-          [item.payer_id, item.recipient_id].includes(item.created_by)) deposits.set(item.id, item.amount_cents);
+      if (item.purpose==='deposit'&&item.source_stay_id===expense.source_stay_id&&item.currency===expense.currency&&
+          item.payer_id===user_id&&item.recipient_id===expense.payer_id) {
+        if(item.status==='pending')pending.set(item.id,item.amount_cents);
+        if(item.status==='confirmed'&&item.reviewed_by&&item.reviewed_by!==item.created_by&&
+          [item.payer_id,item.recipient_id].includes(item.reviewed_by)&&[item.payer_id,item.recipient_id].includes(item.created_by))deposits.set(item.id,item.amount_cents);
+      }
     }
-    const deposit_cents = [...deposits.values()].reduce(sumExact, 0);
-    const remainder_cents = share.user_id === expense.payer_id ? 0 : Math.max(0, share.amount_cents - deposit_cents);
-    return { ...share, deposit_cents, remainder_cents };
+    const deposit_cents=[...deposits.values()].reduce(sumExact,0), pending_cents=[...pending.values()].reduce(sumExact,0);
+    return {user_id,amount_cents,deposit_cents,pending_cents,selected:selected.has(user_id),
+      remainder_cents:user_id===expense.payer_id?0:Math.max(0,amount_cents-deposit_cents),
+      overpaid_cents:user_id===expense.payer_id?0:Math.max(0,deposit_cents-amount_cents)};
   });
+}
+
+export type MoneyStayPlan={
+  expense_id:string;trip_id:string;deposit_bps:number|null;deposit_due:string|null;final_due:string|null;
+  revision:number;updated_by:string;updated_at:string;
+};
+export function parseDepositPercent(raw:string):number|null {
+  const match=/^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(raw.trim());
+  if(!match)return null;
+  const result=Number(match[1])*100+Number((match[2]??'').padEnd(2,'0'));
+  return result>=0&&result<=10000?result:null;
+}
+export function depositTargetCents(share:number,bps:number|null,isPayer=false):number {
+  assertAmount(share);
+  if(bps!==null&&(!Number.isInteger(bps)||bps<0||bps>10000))throw new Error('Invalid deposit percent.');
+  if(isPayer||!bps)return 0;
+  // Integer half-up, safe even for the maximum allowed money amount.
+  return Number((BigInt(share)*BigInt(bps)+BigInt(5000))/BigInt(10000));
+}
+export function stayPlanAmounts(share:number,confirmedDeposits:number,plan:Pick<MoneyStayPlan,'deposit_bps'>,isPayer=false) {
+  assertAmount(share);
+  if(!Number.isSafeInteger(confirmedDeposits)||confirmedDeposits<0)throw new Error('Invalid confirmed deposit amount.');
+  const deposit=depositTargetCents(share,plan.deposit_bps,isPayer);
+  return {deposit_cents:deposit,deposit_remaining_cents:isPayer?0:Math.max(0,deposit-confirmedDeposits),final_remaining_cents:isPayer?0:Math.max(0,share-confirmedDeposits)};
 }

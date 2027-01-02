@@ -37,6 +37,7 @@ export interface ActivitySuggestion {
   notes: string;
   scheduled_date: string | null;
   source_url: string | null;
+  menu_url?: string | null;
   location: string | null;
   price_amount: number | null;
   price_currency: string;
@@ -61,6 +62,7 @@ export interface ActivityVote {
 export interface NewActivity {
   title: string;
   sourceUrl?: string;
+  menuUrl?: string | null;
   location?: string;
   price?: number;
   currency?: string;

@@ -1,3 +1,4 @@
+import { safeRestaurantMenuUrl } from '@/lib/travel-import';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ActivitySuggestion, ActivityVote, GroupTrip, NewActivity, TripMember, VoteChoice } from '@/types/trips';
 
@@ -34,9 +35,11 @@ export async function getTripSuggestions(client: SupabaseClient, tripId: string)
 }
 
 function activityFields(activity: NewActivity) {
+  const menuUrl=safeRestaurantMenuUrl(activity.menuUrl);
+  if(activity.menuUrl?.trim()&&!menuUrl)throw new Error('Enter a public HTTPS restaurant menu URL or leave it blank.');
   return {
     title: activity.title.trim(), notes: activity.notes ?? '',
-    source_url: activity.sourceUrl || null, location: activity.location || null,
+    source_url: activity.sourceUrl || null, menu_url: menuUrl, location: activity.location || null,
     price_amount: activity.price ?? null, price_currency: activity.currency || 'USD', price_basis: activity.priceBasis || 'unspecified', price_qualifier: activity.priceQualifier || 'estimate',
     duration: activity.duration || null, scheduled_date: activity.scheduledDate || null,
     image_path: activity.imagePath || null, photo_attribution: activity.photoAttribution || null,

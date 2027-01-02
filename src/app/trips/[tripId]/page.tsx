@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Compass, House, MapPin, Plus, Users, Plane, Clock, CircleCheck, Pencil, ExternalLink, MessageCircle, WalletCards } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Compass, House, MapPin, Plus, Users, Plane, Clock, CircleCheck, Pencil, ExternalLink, MessageCircle, WalletCards, UtensilsCrossed } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
 import TripInvitations from '@/components/TripInvitations';
@@ -14,6 +14,7 @@ import TripSettings from '@/components/TripSettings';
 import TripWeather from '@/components/TripWeather';
 import TravelDetailsForm from '@/components/TravelDetailsForm';
 import TripPhoto from '@/components/TripPhoto';
+import TravelCardDetails from '@/components/TravelCardDetails';
 import {useTripCover,tripCoverBackground,TripCoverCredit} from '@/components/TripCover';
 import TripChat, { TripAnnouncementSummary, useTripChatUnread } from '@/components/TripChat';
 import TripMoney from '@/components/TripMoney';
@@ -21,7 +22,7 @@ import TripPush from '@/components/TripPush';
 import { dispatchAnnouncementPush } from '@/lib/push-notifications';
 import { getTripSuggestions, reviewActivity, suggestActivity, updateActivity, voteOnActivity } from '@/lib/trips';
 import { getTripAccommodations, reviewAccommodation, suggestAccommodation, updateAccommodation } from '@/lib/accommodations';
-import { classifyTravelUrl } from '@/lib/travel-import';
+import { classifyTravelUrl, safeRestaurantMenuUrl } from '@/lib/travel-import';
 import type { ActivitySuggestion, GroupTrip, TripRole, VoteChoice } from '@/types/trips';
 import type { TripAccommodation } from '@/types/accommodations';
 import './trip.css';
@@ -115,18 +116,19 @@ export default function TripPage() {
 
   function renderActivityCard(item:ActivitySuggestion,compact=false){
     const source=publicLink(item.source_url);
+    const menu=safeRestaurantMenuUrl(item.menu_url);
     const votes=item.experience_votes??[];
     const canEdit=canApprove||(item.created_by===currentUser.id&&item.status==='suggested');
-    return <article key={item.id} className="travel-card">
+    return <article key={item.id} className={'travel-card activity-card'+(compact?' compact-card':'')}>
       <TripPhoto key={item.image_path??'empty'} client={currentClient} path={item.image_path} kind="activity" alt={item.title} attribution={item.photo_attribution}/>
       <div className="travel-card-body"><div className="travel-card-top"><span className={'travel-pill '+item.status}>{item.status==='approved'?'Confirmed plan':item.status==='rejected'?'Not selected':'Open for voting'}</span>{canEdit&&!compact&&<button className="travel-icon-btn" aria-label={'Edit '+item.title} onClick={()=>openEditor({kind:'activity',existing:item})}><Pencil size={17}/></button>}</div>
-        <h3>{item.title}</h3>
-        {item.location&&<p className="travel-meta"><MapPin size={15}/>{item.location}</p>}
+        <h3 className="travel-card-title">{item.title}</h3>
+        {item.location&&<p className="travel-meta"><MapPin size={15}/><span className="travel-location-value">{item.location}</span></p>}
         {item.duration&&<p className="travel-meta"><Clock size={15}/>{item.duration}</p>}
         {item.scheduled_date&&<p className="travel-meta"><CalendarDays size={15}/>{dateLabel(item.scheduled_date)}</p>}
-        {item.notes&&<p className="travel-notes">{item.notes}</p>}
+        <TravelCardDetails title={item.title} location={item.location} notes={item.notes} duration={item.duration} date={item.scheduled_date?dateLabel(item.scheduled_date):null}/>
         <div className="travel-card-price"><strong>{item.price_qualifier==='from'&&item.price_amount!=null?'From ':''}{priceLabel(item.price_amount,item.price_currency||'USD')}</strong>{item.price_amount!==null&&item.price_amount!==undefined&&<small>{(item.price_basis==='per_person'?' / person':item.price_basis==='total'?' group total':' · basis not specified')+(item.price_qualifier==='exact'?' · confirmed':item.price_qualifier==='from'?' · starting price':' · estimate')}</small>}</div>
-        {source&&<a className="travel-source" target="_blank" rel="noopener noreferrer" href={source}>View source <ExternalLink size={14}/></a>}
+        {(source||menu)&&<div className="travel-card-links">{source&&<a className="travel-source" target="_blank" rel="noopener noreferrer" href={source}>View source <ExternalLink size={14}/></a>}{menu&&<a className="travel-menu-link" target="_blank" rel="noopener noreferrer" href={menu}><UtensilsCrossed size={15}/> View menu <ExternalLink size={13}/></a>}</div>}
         <div className="travel-vote-summary" aria-label="Group votes">{(['yes','maybe','no'] as VoteChoice[]).map(choice=><span key={choice}>{choice==='yes'?'Going':choice==='maybe'?'Maybe':'Pass'} <b>{votes.filter(v=>v.choice===choice).length}</b></span>)}</div>
         {!compact&&item.status==='suggested'&&<><div className="actions travel-votes">{(['yes','maybe','no'] as VoteChoice[]).map(choice=><button type="button" disabled={saving} aria-pressed={votes.some(v=>v.user_id===currentUser.id&&v.choice===choice)} key={choice} onClick={()=>void runAction(()=>voteOnActivity(currentClient,item.id,currentUser.id,choice))}>{choice==='yes'?"I'm in":choice==='maybe'?'Maybe':'Pass'}</button>)}</div>
           {canApprove&&<div className="travel-review"><button disabled={saving} className="primary" onClick={()=>void runAction(()=>reviewActivity(currentClient,item.id,'approved'))}>Approve plan</button><button disabled={saving} className="travel-secondary" onClick={()=>void runAction(()=>reviewActivity(currentClient,item.id,'rejected'))}>Reject</button></div>}</>}
@@ -135,14 +137,14 @@ export default function TripPage() {
   function renderStayCard(stay:TripAccommodation,compact=false){
     const canEdit=canApprove||(stay.added_by===currentUser.id&&stay.status==='suggested');
     const link=publicLink(stay.listing_url);
-    return <article key={stay.id} className="travel-card stay-card">
+    return <article key={stay.id} className={'travel-card stay-card'+(compact?' compact-card':'')}>
       <TripPhoto key={stay.image_path??'empty'} client={currentClient} path={stay.image_path} kind="stay" alt={stay.name}/>
       <div className="travel-card-body"><div className="travel-card-top"><span className={'travel-pill '+stay.status}>{stay.status==='confirmed'?'Confirmed stay':stay.status==='rejected'?'Not selected':'Suggested stay'}</span>{canEdit&&!compact&&<button className="travel-icon-btn" aria-label={'Edit '+stay.name} onClick={()=>openEditor({kind:'stay',existing:stay})}><Pencil size={17}/></button>}</div>
-        <h3>{stay.name}</h3>{stay.address&&<p className="travel-meta"><MapPin size={15}/>{stay.address}</p>}
+        <h3 className="travel-card-title">{stay.name}</h3>{stay.address&&<p className="travel-meta"><MapPin size={15}/><span className="travel-location-value">{stay.address}</span></p>}
         <div className="travel-stay-facts"><span><BedDouble size={18}/><b>{stay.bedrooms??'—'}</b><small>Bedrooms</small></span><span><BedDouble size={18}/><b>{stay.beds??'—'}</b><small>Beds</small></span><span><House size={18}/><b>{stay.bathrooms??'—'}</b><small>Baths</small></span><span><Users size={18}/><b>{stay.guest_capacity==null?'—':String(stay.guest_capacity)+(stay.guest_capacity_at_least?'+':'')}</b><small>{stay.guest_capacity_at_least?'Listed guests':'Max guests'}</small></span></div>{stay.booked_guests!=null&&<p className="travel-meta"><Users size={15}/>{stay.booked_guests} guests on reservation</p>}
         {(stay.check_in||stay.check_out)&&<div className="travel-dates"><span>Check-in <strong>{dateLabel(stay.check_in)}{stay.check_in_time?' · '+timeLabel(stay.check_in_time):''}</strong></span><span>Check-out <strong>{dateLabel(stay.check_out)}{stay.check_out_time?' · '+timeLabel(stay.check_out_time):''}</strong></span></div>}
         <div className="travel-card-price"><strong>{priceLabel(stay.total_price,stay.price_currency||'USD')}</strong>{stay.total_price!==null&&stay.total_price!==undefined&&<small> total stay</small>}</div>
-        {stay.notes&&<p className="travel-notes">{stay.notes}</p>}
+        <TravelCardDetails title={stay.name} location={stay.address} notes={stay.notes}/>
         {link&&<a className="travel-source" href={link} target="_blank" rel="noopener noreferrer">View Airbnb listing <ExternalLink size={14}/></a>}
         {!compact&&canApprove&&stay.status==='suggested'&&<div className="travel-review"><button className="primary" disabled={saving||!!confirmed} onClick={()=>void runAction(()=>reviewAccommodation(currentClient,stay.id,'confirmed'))}>Confirm stay</button><button disabled={saving} className="travel-secondary" onClick={()=>void runAction(()=>reviewAccommodation(currentClient,stay.id,'rejected'))}>Reject</button></div>}
       </div></article>;

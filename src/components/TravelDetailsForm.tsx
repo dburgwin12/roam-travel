@@ -2,7 +2,7 @@
 import { FormEvent, useState, type InputHTMLAttributes } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { FileText, ImagePlus, Link2, Sparkles, ExternalLink, ClipboardPaste } from 'lucide-react';
-import { classifyTravelUrl, parseTravelDetails, importedPricing, importedStayCapacityDetails } from '@/lib/travel-import';
+import { safeRestaurantMenuUrl, classifyTravelUrl, parseTravelDetails, importedPricing, importedStayCapacityDetails } from '@/lib/travel-import';
 import { activityCatalogNeedsSelection,normalizedActivityOcrLabels,cleanActivityDuration } from '@/lib/activity-catalog-guard';
 import { importPublicActivity, wikipediaActivityRequest } from '@/lib/public-activity-import';
 import { importWikipediaPhoto, safePhotoAttribution, type PhotoAttribution } from '@/lib/wikimedia-photo';
@@ -22,15 +22,15 @@ type Props = {
    | { kind: 'stay'; existing?: TripAccommodation; onSave: (value: NewAccommodation) => Promise<void> });
 
 type Draft = {
-  name: string; source: string; listingUrl: string; location: string; price: string; currency: string; priceBasis: PriceBasis; priceQualifier: PriceQualifier;
+  name: string; source: string; listingUrl: string; menuUrl: string; location: string; price: string; currency: string; priceBasis: PriceBasis; priceQualifier: PriceQualifier;
   bedrooms: string; beds: string; bathrooms: string; guests: string; capacityAtLeast: string; bookedGuests: string; checkIn: string; checkOut: string; checkInTime: string; checkOutTime: string;
   duration: string; date: string; notes: string;
 };
 function defaultDraft(props: Props): Draft {
-  const empty: Draft = { name:'',source:'',listingUrl:'',location:'',price:'',currency:'USD',priceBasis:'unspecified',priceQualifier:'estimate',bedrooms:'',beds:'',bathrooms:'',guests:'',capacityAtLeast:'no',bookedGuests:'',checkIn:'',checkOut:'',checkInTime:'',checkOutTime:'',duration:'',date:'',notes:'' };
+  const empty: Draft = { name:'',source:'',listingUrl:'',menuUrl:'',location:'',price:'',currency:'USD',priceBasis:'unspecified',priceQualifier:'estimate',bedrooms:'',beds:'',bathrooms:'',guests:'',capacityAtLeast:'no',bookedGuests:'',checkIn:'',checkOut:'',checkInTime:'',checkOutTime:'',duration:'',date:'',notes:'' };
   if (props.kind === 'activity' && props.existing) {
     const a=props.existing;
-    return {...empty,name:a.title,source:a.source_url??'',location:a.location??'',price:a.price_amount?.toString()??'',currency:a.price_currency??'USD',priceBasis:a.price_basis??'unspecified',priceQualifier:a.price_qualifier??'estimate',duration:a.duration??'',date:a.scheduled_date??'',notes:a.notes};
+    return {...empty,name:a.title,source:a.source_url??'',menuUrl:a.menu_url??'',location:a.location??'',price:a.price_amount?.toString()??'',currency:a.price_currency??'USD',priceBasis:a.price_basis??'unspecified',priceQualifier:a.price_qualifier??'estimate',duration:a.duration??'',date:a.scheduled_date??'',notes:a.notes};
   }
   if (props.kind === 'stay' && props.existing) {
     const a=props.existing;
@@ -183,6 +183,7 @@ export default function TravelDetailsForm(props: Props) {
       if(!draft.name.trim())throw new Error('Enter a name before saving.');
       if(identified?.kind==='invalid')throw new Error('Use a valid HTTPS link or remove it.');
       if(stay && identified?.kind==='public')throw new Error('Enter an Airbnb listing or reservation link.');
+      if(!stay&&draft.menuUrl.trim()&&!safeRestaurantMenuUrl(draft.menuUrl))throw new Error('Use a public HTTPS menu page or menu PDF, or leave it blank.');
       if(!stay && identified?.kind==='airbnb-reservation')throw new Error('Private reservation links cannot be shared as activities.');
       const listing=stay && (identified?.kind==='airbnb-listing'?identified.url:draft.listingUrl);
       if(listing && classifyTravelUrl(listing).kind!=='airbnb-listing')throw new Error('The optional shareable listing must be an Airbnb listing, not a reservation.');
@@ -196,7 +197,7 @@ export default function TravelDetailsForm(props: Props) {
         guestCapacity:numeric(draft.guests),guestCapacityAtLeast:draft.capacityAtLeast==='yes'&&Boolean(draft.guests.trim()),bookedGuests:numeric(draft.bookedGuests),bedrooms:numeric(draft.bedrooms),beds:numeric(draft.beds),bathrooms:numeric(draft.bathrooms),
         totalPrice:numeric(draft.price),currency:draft.currency,imagePath,notes:draft.notes,
       });
-      else await props.onSave({ title:draft.name,sourceUrl:identified?.url,location:draft.location,price:numeric(draft.price),currency:draft.currency,priceBasis:draft.priceBasis,priceQualifier:draft.priceQualifier,duration:draft.duration,scheduledDate:draft.date,imagePath,photoAttribution:photo?photoAttribution:(props.existing?.photo_attribution??null),notes:draft.notes });
+      else await props.onSave({ title:draft.name,sourceUrl:identified?.url,menuUrl:safeRestaurantMenuUrl(draft.menuUrl),location:draft.location,price:numeric(draft.price),currency:draft.currency,priceBasis:draft.priceBasis,priceQualifier:draft.priceQualifier,duration:draft.duration,scheduledDate:draft.date,imagePath,photoAttribution:photo?photoAttribution:(props.existing?.photo_attribution??null),notes:draft.notes });
     }catch(e){
       if(uploaded)try{await removeTripPhoto(props.client,uploaded);}catch{/* cleanup best effort */}
       setNotice(e instanceof Error?e.message:'Could not save. Please try again.');
@@ -226,6 +227,7 @@ export default function TravelDetailsForm(props: Props) {
       <div className="travel-review-header"><span className="roam-eyebrow">VERIFY BEFORE SAVING</span><h3>Review details</h3>{review.length>0&&<p className="travel-hint">Prefilled: {review.join(', ')}.</p>}{notice&&<p className="notice" role="status">{notice}</p>}</div>
       {field('name',stay?'Property name':'Activity name','text','Enter name',{required:true,maxLength:200})}
       {stay&&identified?.kind!=='airbnb-listing'&&field('listingUrl','Shareable Airbnb listing URL (optional)','url','Paste public listing URL',{maxLength:2048})}
+      {!stay&&<><div className="travel-menu-field">{field('menuUrl','Restaurant menu URL (optional)','url','https://restaurant.com/menu',{maxLength:2048})}<small className="travel-hint">Add a public menu page or PDF so everyone can view it before voting. Leave blank for other activities.</small></div></>}
       {field('location','Location (shared with the crew)','text','Enter location or address',{maxLength:300})}
       <div className="travel-fields-two">
         {field('price',stay?'Total stay price':'Excursion price','number','Not provided',{min:0,max:9999999999,step:0.01})}

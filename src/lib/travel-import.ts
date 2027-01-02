@@ -116,6 +116,23 @@ export function classifyTravelUrl(raw: string): TravelUrlClassification {
   return { kind: 'public', url: parsed.toString() };
 }
 
+/** Public menu pages/PDFs are explicitly shared by the traveler. Never fetch
+ * them server-side. Preserve ordinary menu IDs and language/anchor options,
+ * but reject credential-like parameters and remove common marketing trackers. */
+export function safeRestaurantMenuUrl(value:string|null|undefined):string|null{
+  if(!value?.trim())return null;
+  const link=classifyTravelUrl(value);
+  if(link.kind!=='public'||!link.url)return null;
+  const original=new URL(value.trim());
+  for(const key of [...original.searchParams.keys()]){
+    if(/token|secret|password|auth|session|email|phone|booking|reservation|confirm|signature|credential|(?:^|[_-])key(?:$|[_-])/i.test(key))return null;
+    if(/^utm_|^(?:fbclid|gclid|msclkid)$/i.test(key))original.searchParams.delete(key);
+  }
+  if(/token|secret|password|auth|session|booking|reservation|signature/i.test(original.hash))return null;
+  const result=original.toString();
+  return result.length<=2048&&!result.includes('@')?result:null;
+}
+
 type Label = keyof TravelDetails | 'totalPrice' | 'gettingThere' | 'fromPrice' | 'ignore';
 const LABELS: Record<string, Label> = {
   'name': 'name', 'title': 'name', 'property': 'name', 'property name': 'name',

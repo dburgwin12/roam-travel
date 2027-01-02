@@ -12,7 +12,7 @@
 ## Remaining before general release
 
 - Gmail inbox placement/reputation remains unverified: both controlled messages landed in Spam despite authentication passing. A separately authenticated sender domain may improve deliverability; do not represent that as guaranteed or purchase a domain without approval. For initial controlled use, tell travelers to check Spam.
-- A branded confirmation email was drafted but not saved; exact wording awaits approval. Existing default confirmation template and same-browser link exchange worked. Provider click tracking rewrote the link but did not break either tested flow; a distinct email-client/different-browser PKCE check remains outstanding.
+- The branded confirmation template was explicitly approved, saved in Supabase, and verified after reloading the dashboard. Two subsequent signup emails (including a retry after the confirmation resend interval) still used the default subject and body and landed in Gmail Spam. Auth logs show config reload and successful signup requests, but no template error was found in the inspected window. The template is persisted, but live usage is not verified; the default template and same-browser link exchange worked. The additional disposable account and profile were removed. Do not repeatedly send test emails without a new diagnostic reason. Provider click tracking rewrote the link but did not break either tested flow; a distinct email-client/different-browser PKCE check remains outstanding.
 - Self-service password recovery still needs an implemented request/update flow and actual end-to-end verification. Mobile device rendering and clean public traveler access are not verified.
 - No production merge or promotion. KitchenXP was not modified.
 

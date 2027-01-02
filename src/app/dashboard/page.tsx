@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { useRoamScrollReveal } from '@/lib/use-roam-scroll-reveal';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CalendarDays, Compass, LogOut, MapPin, Plus, Users, Luggage, Sparkles } from 'lucide-react';
@@ -141,6 +142,7 @@ export default function DashboardPage() {
 
   const featuredTrip = trips.find(trip => trip.start_date && (!trip.end_date || trip.end_date >= new Date().toISOString().slice(0,10))) ?? trips[0];
   const featuredCover=useTripCover(client,featuredTrip,user?.id);
+  useRoamScrollReveal('.roam-home',String(loading)+':'+trips.length);
 
   if (loading) {
     return <main className="roam-home"><div className="rh-loading" role="status"><Compass size={28} /><strong>Getting your travel space ready…</strong></div></main>;

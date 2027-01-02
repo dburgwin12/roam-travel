@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { useRoamScrollReveal } from '@/lib/use-roam-scroll-reveal';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Compass, House, MapPin, Plus, Users, Plane, Clock, CircleCheck, Pencil, ExternalLink, MessageCircle, WalletCards, UtensilsCrossed } from 'lucide-react';
@@ -73,6 +74,7 @@ export default function TripPage() {
   const canApprove=role==='owner'||role==='co_organizer';
   const unread=useTripChatUnread(client,trip?.id,user?.id);
   const cover=useTripCover(client,trip,user?.id);
+  useRoamScrollReveal('.roam-trip',tab+':'+loading+':'+suggestions.length+':'+accommodations.length);
   useEffect(()=>{if(tab!=='crew'||!coverEditRequested)return;const frame=requestAnimationFrame(()=>{document.getElementById('trip-cover-settings')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});setCoverEditRequested(false);});return()=>cancelAnimationFrame(frame);},[tab,coverEditRequested]);
   useEffect(()=>{if(tab!=='crew'||!routeEditRequested)return;const frame=requestAnimationFrame(()=>{document.getElementById('trip-city-stops')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});setRouteEditRequested(false);});return()=>cancelAnimationFrame(frame);},[tab,routeEditRequested]);
   useEffect(()=>{const requested=new URLSearchParams(window.location.search).get('tab');if(requested&&tabs.some(t=>t.id===requested))setTab(requested as Tab);},[params.tripId]);
@@ -185,7 +187,7 @@ export default function TripPage() {
         <div className="travel-section-title"><div><span className="roam-eyebrow">WHERE YOU’LL STAY</span><h2>Your group accommodations</h2></div><button className="travel-secondary" onClick={()=>openTab('stay')}>View stays <ArrowRight size={16}/></button></div>
         {confirmed.length?<TravelCardCarousel label="Confirmed stays">{confirmed.map(stay=>renderStayCard(stay,true))}</TravelCardCarousel>:<div className="travel-empty"><House size={33}/><div><h3>{stayPending.length?'Your crew is choosing a stay':'Find your home away from home'}</h3><p>{stayPending.length?'Compare suggestions and confirm each stay you have chosen.':'Suggest a property or bring in your booking confirmation.'}</p></div><button className="primary" onClick={()=>openEditor({kind:'stay'})}><Plus size={17}/> Add a stay</button></div>}
         <div className="travel-section-title"><div><span className="roam-eyebrow">MEMORIES IN THE MAKING</span><h2>Discover your plans</h2></div><button className="travel-secondary" onClick={()=>openTab('plans')}>All plans <ArrowRight size={16}/></button></div>
-        {suggestions.filter(i=>i.status!=='rejected').length?<TravelCardCarousel label="Preview plans" desktopPreview>{[...approved,...pending].map(item=>renderActivityCard(item,true))}</TravelCardCarousel>:<div className="travel-empty"><Compass size={33}/><div><h3>Great adventures start with an idea</h3><p>Share an excursion, restaurant or activity with your crew.</p></div><button className="primary" onClick={()=>openEditor({kind:'activity'})}><Plus size={17}/> Suggest activity</button></div>}
+        {suggestions.filter(i=>i.status!=='rejected').length?<TravelCardCarousel label="Preview plans">{[...approved,...pending].map(item=>renderActivityCard(item,true))}</TravelCardCarousel>:<div className="travel-empty"><Compass size={33}/><div><h3>Great adventures start with an idea</h3><p>Share an excursion, restaurant or activity with your crew.</p></div><button className="primary" onClick={()=>openEditor({kind:'activity'})}><Plus size={17}/> Suggest activity</button></div>}
         <div className="travel-section-title"><div><span className="roam-eyebrow">YOUR OTHER RESERVATIONS</span><h2><Plane size={24}/> Personal bookings</h2></div></div>
         <PersonalBookings client={client} tripId={params.tripId} userId={user.id}/>
       </section>}

@@ -6,7 +6,7 @@ import './travel-card-carousel.css';
 
 type State={overflow:boolean;first:number;last:number;atStart:boolean;atEnd:boolean};
 const initial:State={overflow:false,first:0,last:0,atStart:true,atEnd:true};
-export default function TravelCardCarousel({children,label,desktopPreview=false}:{children:ReactNode;label:string;desktopPreview?:boolean}){
+export default function TravelCardCarousel({children,label}:{children:ReactNode;label:string}){
   const trackId=useId();
   const count=Children.count(children);
   const track=useRef<HTMLDivElement>(null);
@@ -45,7 +45,7 @@ export default function TravelCardCarousel({children,label,desktopPreview=false}
     element.scrollTo({left,behavior:reduced?'auto':'smooth'});
   }
   const controls=count>1&&state.overflow;
-  return <section className={'roam-card-carousel'+(desktopPreview?' roam-carousel-desktop-preview':'')} aria-label={label}>
+  return <section className="roam-card-carousel" aria-label={label}>
     <div className={'travel-card-grid roam-carousel-track'+(count===1?' roam-carousel-single':'')} id={trackId} ref={track} tabIndex={controls?0:undefined} aria-label={controls?label+' (scroll horizontally)':undefined}>{children}</div>
     {controls&&<div className="roam-carousel-nav"><button type="button" aria-label={'Previous '+label} aria-controls={trackId} disabled={state.atStart} onClick={()=>move(-1)}><ChevronLeft size={21}/></button><span aria-live="polite" aria-atomic="true">{carouselCounter(state.first,state.last,count)}</span><button type="button" aria-label={'Next '+label} aria-controls={trackId} disabled={state.atEnd} onClick={()=>move(1)}><ChevronRight size={21}/></button></div>}
   </section>;

@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { useRoamScrollReveal } from '@/lib/use-roam-scroll-reveal';
 import Link from 'next/link';
 import { ArrowRight, CalendarDays, Compass, Heart, MapPin, Menu, Plus, Search, Users, X } from 'lucide-react';
 
@@ -19,8 +20,9 @@ export default function Home() {
   const [menu, setMenu] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const filtered = useMemo(() => experiences.filter(item => (category === 'All' || item.type === category) && (item.name + item.area).toLowerCase().includes(query.toLowerCase())), [category, query]);
+  useRoamScrollReveal('.roam-public',tab+':'+filtered.length+':'+planner.length);
   const toggle = (items: number[], set: (items: number[]) => void, id: number) => set(items.includes(id) ? items.filter(x => x !== id) : [...items, id]);
-  return <main>
+  return <main className="roam-public">
     <header className="header"><div className="container nav"><button className="brand" onClick={() => setTab('explore')}><span className="brandmark">✳</span> roam<span className="branddot">.</span></button><nav className={menu ? 'links open' : 'links'}><button onClick={() => {setTab('explore');setMenu(false)}}>Explore</button><button onClick={() => {setTab('trip');setMenu(false)}}>My trip <span className="count">{planner.length}</span></button><button onClick={() => setShowInvite(true)}>Invite friends</button></nav><Link className="navcta" href="/dashboard">My group trips <ArrowRight size={16}/></Link><button className="mobilemenu" aria-label="Toggle menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu/></button></div></header>
     <section className="hero"><div className="heroimage"/><div className="herooverlay"/><div className="container herocontent"><span className="eyebrow">YOUR NEXT STORY STARTS HERE</span><h1>Better trips.<br/><em>Together.</em></h1><p>Discover Cartagena, collect unforgettable experiences, and make every moment count with your people.</p><div className="heroactions"><button className="primary" onClick={() => {setTab('explore');document.getElementById('discover')?.scrollIntoView({behavior:'smooth'})}}>Explore Cartagena <ArrowRight size={17}/></button><button className="outline" onClick={() => setTab('trip')}>View trip planner</button></div><div className="herobottom"><MapPin size={16}/> CARTAGENA, COLOMBIA <span>✦</span> THE CARIBBEAN IS CALLING</div></div></section>
     <section className="container content" id="discover"><div className="sectiontop"><div><span className="kicker">CURATED FOR YOUR CREW</span><h2>{tab === 'explore' ? 'Find your kind of adventure.' : 'Your Cartagena getaway.'}</h2><p>{tab === 'explore' ? 'Explore sample experiences for Cartagena. Prices are illustrative, not current bookings.' : 'Preview a shortlist of experiences. Sign in to collaborate with your travel crew.'}</p></div><div className="tripbadge"><Users size={18}/> Group trip planner</div></div>

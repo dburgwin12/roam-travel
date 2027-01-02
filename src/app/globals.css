@@ -18,3 +18,28 @@
   .search { min-width: 0; }
   .modal { padding: 28px 20px; }
 }
+
+/* Roam's progressive, scroll-driven reveal. Only JS-prepared offscreen
+   surfaces are animated; no layout shifts and no opacity gates without JS. */
+[data-roam-reveal="pending"] {
+  opacity: .08;
+  transform: translate3d(0,42px,0) scale(.985);
+}
+[data-roam-reveal="entering"] {
+  animation: roam-scroll-reveal 720ms cubic-bezier(.22,1,.36,1) var(--roam-reveal-delay,0ms) both;
+}
+@keyframes roam-scroll-reveal {
+  from { opacity: .08; transform: translate3d(0,42px,0) scale(.985); }
+  to { opacity: 1; transform: translate3d(0,0,0) scale(1); }
+}
+@media(max-width:650px) {
+  [data-roam-reveal="pending"] { transform: translate3d(0,34px,0) scale(.988); }
+  [data-roam-reveal="entering"] { animation-name: roam-scroll-reveal-phone; animation-duration: 620ms; }
+  @keyframes roam-scroll-reveal-phone {
+    from { opacity: .08; transform: translate3d(0,34px,0) scale(.988); }
+    to { opacity: 1; transform: translate3d(0,0,0) scale(1); }
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  [data-roam-reveal] { opacity: 1!important; transform: none!important; animation: none!important; }
+}

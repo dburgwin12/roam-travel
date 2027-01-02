@@ -1,0 +1,5 @@
+# Scroll reveal polish
+Implemented progressive viewport-entry animations on public landing, dashboard, and trip views. Existing visible content stays readable; newly entering surfaces start at 8% opacity, slightly scaled and translated by 42px (34px mobile), then settle in 720ms (620ms mobile). Adjacent cards stagger by 85ms, capped at 170ms. An observer also registers asynchronous content; focus immediately reveals its target; reduced-motion preference disables the effect. Transforms/opacity do not alter layout or horizontal gallery sizing.
+
+Verified locally in real Chromium with the production hook, global styles, and synthetic trip cards at 1366, 768, and 375 px: offscreen pending state, wheel scroll triggering the entering animation, intermediate opacity/transform, final fully visible state, stagger delays, async flight content registration, keyboard focus, no horizontal overflow, and reduced-motion mode. The fixture used no live user records.
+Typecheck and all 157 automated tests passed; lint had only the two existing public page image warnings.

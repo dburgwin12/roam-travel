@@ -37,7 +37,7 @@ function activityFields(activity: NewActivity) {
   return {
     title: activity.title.trim(), notes: activity.notes ?? '',
     source_url: activity.sourceUrl || null, location: activity.location || null,
-    price_amount: activity.price ?? null, price_currency: activity.currency || 'USD', price_basis: activity.priceBasis || 'unspecified',
+    price_amount: activity.price ?? null, price_currency: activity.currency || 'USD', price_basis: activity.priceBasis || 'unspecified', price_qualifier: activity.priceQualifier || 'estimate',
     duration: activity.duration || null, scheduled_date: activity.scheduledDate || null,
     image_path: activity.imagePath || null,
   };

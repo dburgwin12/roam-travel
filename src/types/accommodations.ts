@@ -9,6 +9,10 @@ export interface TripAccommodation {
   address: string | null;
   check_in: string | null;
   check_out: string | null;
+  check_in_time: string | null;
+  check_out_time: string | null;
+  booked_guests: number | null;
+  beds: number | null;
   guest_capacity: number | null;
   bedrooms: number | null;
   bathrooms: number | null;
@@ -25,6 +29,10 @@ export interface NewAccommodation {
   address?: string;
   checkIn?: string;
   checkOut?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  bookedGuests?: number;
+  beds?: number;
   guestCapacity?: number;
   bedrooms?: number;
   bathrooms?: number;

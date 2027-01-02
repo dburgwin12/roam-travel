@@ -5,7 +5,7 @@ import { FlatCompat } from '@eslint/eslintrc';
 const compat = new FlatCompat({ baseDirectory: dirname(fileURLToPath(import.meta.url)) });
 
 const config = [
-  { ignores: ['.next/**', 'out/**', 'next-env.d.ts'] },
+  { ignores: ['.next/**', 'out/**', 'next-env.d.ts', 'public/ocr/**'] },
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
 ];
 

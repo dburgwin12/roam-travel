@@ -12,16 +12,30 @@ export interface TravelUrlClassification {
   url?: string;
 }
 
+export interface TravelParseContext {
+  kind?: 'stay' | 'activity';
+  tripStartDate?: string | null;
+  tripEndDate?: string | null;
+  year?: number;
+  expectedCurrency?: string;
+}
+
 export interface TravelDetails {
   name?: string;
   location?: string;
   price?: number;
   currency?: string;
+  currencyNeedsReview?: true;
+  priceIsFrom?: true;
   bedrooms?: number;
   bathrooms?: number;
   guests?: number;
+  bookedGuests?: number;
+  beds?: number;
   checkIn?: string;
   checkOut?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
   duration?: string;
   description?: string;
 }
@@ -101,7 +115,7 @@ export function classifyTravelUrl(raw: string): TravelUrlClassification {
   return { kind: 'public', url: parsed.toString() };
 }
 
-type Label = keyof TravelDetails | 'totalPrice' | 'ignore';
+type Label = keyof TravelDetails | 'totalPrice' | 'gettingThere' | 'fromPrice' | 'ignore';
 const LABELS: Record<string, Label> = {
   'name': 'name', 'title': 'name', 'property': 'name', 'property name': 'name',
   'property title': 'name', 'listing': 'name', 'listing name': 'name',
@@ -112,16 +126,20 @@ const LABELS: Record<string, Label> = {
   'address': 'location', 'property address': 'location', 'meeting point': 'location',
   'bedrooms': 'bedrooms', 'bedroom count': 'bedrooms', 'number of bedrooms': 'bedrooms',
   'bathrooms': 'bathrooms', 'bathroom count': 'bathrooms', 'number of bathrooms': 'bathrooms',
-  'baths': 'bathrooms',
+  'baths': 'bathrooms', 'beds': 'beds', 'bed count': 'beds', 'number of beds': 'beds',
   'guests': 'guests', 'guest count': 'guests', 'number of guests': 'guests',
   'guest capacity': 'guests', 'capacity': 'guests', 'max guests': 'guests',
+  'booked guests': 'bookedGuests', 'travelers': 'bookedGuests',
+  "who's coming": 'bookedGuests', 'getting there': 'gettingThere',
   'check-in': 'checkIn', 'check in': 'checkIn', 'checkin': 'checkIn',
   'check-in date': 'checkIn', 'check in date': 'checkIn',
   'check-out': 'checkOut', 'check out': 'checkOut', 'checkout': 'checkOut',
-  'check-out date': 'checkOut', 'check out date': 'checkOut',
+  'check-out date': 'checkOut', 'check out date': 'checkOut', 'checkout date': 'checkOut',
+  'check-in time': 'checkInTime', 'check in time': 'checkInTime',
+  'check-out time': 'checkOutTime', 'check out time': 'checkOutTime', 'checkout time': 'checkOutTime',
   'price': 'price', 'estimated price': 'price', 'cost': 'price', 'estimated cost': 'price',
   'price per person': 'price', 'price per adult': 'price', 'cost per person': 'price',
-  'price per guest': 'price', 'per person price': 'price',
+  'price per guest': 'price', 'per person price': 'price', 'from': 'fromPrice',
   'total': 'totalPrice', 'total price': 'totalPrice', 'total cost': 'totalPrice',
   'total amount': 'totalPrice', 'booking total': 'totalPrice', 'grand total': 'totalPrice',
   'currency': 'currency', 'price currency': 'currency', 'booking currency': 'currency',
@@ -134,6 +152,12 @@ const LABELS: Record<string, Label> = {
   'check in instructions': 'ignore', 'notes': 'ignore', 'price per night': 'ignore',
   'nightly rate': 'ignore', 'amount paid': 'ignore', 'balance due': 'ignore',
   'subtotal': 'ignore', 'taxes': 'ignore', 'fees': 'ignore',
+  'payment info': 'ignore', 'payment details': 'ignore', 'manage payment': 'ignore',
+  'reservation details': 'ignore', 'copy address': 'ignore', 'get directions': 'ignore',
+  'booking details': 'ignore', 'per person': 'ignore', 'per adult': 'ignore', 'per guest': 'ignore',
+  'show more': 'ignore', 'show all photos': 'ignore', 'about this place': 'ignore',
+  'contact host': 'ignore', 'your trip': 'ignore', 'see reservation': 'ignore',
+  'reserve': 'ignore', 'book now': 'ignore', 'check availability': 'ignore', 'your stay': 'ignore',
 };
 const CURRENCY_CODES = new Set([
   'USD','EUR','GBP','CAD','AUD','NZD','COP','MXN','BRL','ARS','CLP','PEN','JPY','KRW',
@@ -147,11 +171,14 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
 const SECRET = /https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:password|passcode|door\s*(?:code|pin)|entry\s*(?:code|pin)|access\s*(?:code|token|pin)|confirmation\s*(?:code|number)|booking\s*(?:reference|number|code|confirmation)|reservation\s*(?:code|number|confirmation)|lockbox|one[- ]time\s*code|otp|pin\s*[:#-]?\s*\d{3,}|payment\s*card|credit\s*card|api\s*key)\b/i;
 
 function normalizedLabel(raw: string): string {
-  return raw.trim().toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
+  return raw.trim().toLowerCase().replace(/[–—]/g, '-').replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
 }
 
 function identifyLabel(raw: string): { key?: Label; value?: string; currency?: string } {
   const line = raw.replace(/^\s*[•*]\s*/, '').trim();
+  // Native provider and OCR layouts sometimes join "From" and the amount.
+  const inlineFrom = /^from\s+((?:[A-Z]{3}\s*|[A-Z]{1,2}\$\s*|[$€£₹₩¥]\s*)?\d.*)$/i.exec(line);
+  if (inlineFrom) return { key: 'fromPrice', value: inlineFrom[1] };
   // Support labels on the same line, separated with colon or a spaced dash.
   const match = /^([^:]{1,55}?)(?:\s*:\s*|\s+[–—-]\s+)(.*)$/.exec(line);
   const label = normalizedLabel(match ? match[1] : line);
@@ -170,14 +197,14 @@ function safeText(value: string, max: number): string | undefined {
 }
 
 function numericFact(value: string, unit: Label) {
-  const tail = unit === 'guests' ? '(?:guests?|people|persons?|adults?)' :
-    unit === 'bedrooms' ? '(?:bedrooms?)' : '(?:baths?|bathrooms?)';
+  const tail = unit === 'guests' || unit === 'bookedGuests' ? '(?:guests?|people|persons?|adults?)' :
+    unit === 'bedrooms' ? '(?:bedrooms?)' : unit === 'beds' ? '(?:beds?)' : '(?:baths?|bathrooms?)';
   const match = new RegExp('^(\\d{1,3}(?:[.,]\\d)?)\\s*(?:' + tail + ')?$', 'i').exec(value.trim());
   if (!match) return undefined;
   const number = Number(match[1].replace(',', '.'));
   if (!Number.isFinite(number) || number < 0 || number > 100) return undefined;
-  if (unit === 'guests' && (number < 1 || !Number.isInteger(number))) return undefined;
-  if (unit === 'bedrooms' && !Number.isInteger(number)) return undefined;
+  if ((unit === 'guests' || unit === 'bookedGuests') && (number < 1 || !Number.isInteger(number))) return undefined;
+  if ((unit === 'bedrooms' || unit === 'beds') && !Number.isInteger(number)) return undefined;
   return number;
 }
 
@@ -197,7 +224,7 @@ function priceNumber(raw: string): number | undefined {
   return undefined;
 }
 
-function parsePrice(value: string, taggedCurrency?: string): { price: number; currency?: string } | undefined {
+function parsePrice(value: string, taggedCurrency?: string): { price: number; currency?: string; bareDollar?: true } | undefined {
   // Strip a clearly marked per-person suffix; never turn a nightly rate or a range into a total.
   const raw = value.trim().replace(/\s*(?:\/|per\s+)(?:person|adult|guest)\s*$/i, '').trim();
   const match = /^(?:(US\$|CA\$|AU\$|NZ\$|MX\$|[ACR]\$|[$€£₹₩¥]|[A-Z]{3})\s*)?(\d[\d ,.\u00a0\u202f]*)(?:\s*([A-Z]{3}|€|£))?$/i.exec(raw);
@@ -209,35 +236,88 @@ function parsePrice(value: string, taggedCurrency?: string): { price: number; cu
   // An explicit, unrecognized prefix/suffix is not an invitation to guess.
   if ((match[1] && !currencyCode(match[1]) && !['$', '¥'].includes(match[1])) || (match[3] && !currencyCode(match[3]))) return undefined;
   if (new Set(candidates).size > 1) return undefined;
-  return { price, ...(currency ? { currency } : {}) };
+  return { price, ...(currency ? { currency } : {}), ...(!currency && match[1] === '$' ? { bareDollar: true as const } : {}) };
 }
 
 const MONTHS: Record<string, number> = {
-  jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12,
+  jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,
+  jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,
+  nov:11,november:11,dec:12,december:12,
 };
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
 function isoDate(year: number, month: number, day: number): string | undefined {
-  if (year < 1900 || year > 2200 || month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  if (!Number.isInteger(year) || year < 1900 || year > 2200 || month < 1 || month > 12 || day < 1 || day > 31) return undefined;
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   return date.toISOString().slice(0, 10);
 }
 
-function parseDate(raw: string): string | undefined {
-  // Do not guess a missing year or a locale-dependent month/day order.
-  const value = raw.trim().replace(/^(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*,?\s+/i, '');
-  const datePart = value.replace(/(?:\s+(?:at\s+)?\d{1,2}:\d{2}\s*(?:am|pm)?|T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)$/i, '').trim();
-  let match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(datePart);
-  if (match) return isoDate(Number(match[1]), Number(match[2]), Number(match[3]));
-  const monthFirst = /^([a-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s+(\d{4})$/i.exec(datePart);
-  if (monthFirst) return isoDate(Number(monthFirst[3]), MONTHS[monthFirst[1].slice(0, 3).toLowerCase()] ?? 0, Number(monthFirst[2]));
-  const dayFirst = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\s*,?\s+(\d{4})$/i.exec(datePart);
-  if (dayFirst) return isoDate(Number(dayFirst[3]), MONTHS[dayFirst[2].slice(0, 3).toLowerCase()] ?? 0, Number(dayFirst[1]));
-  match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(datePart);
+function explicitContextDate(value?: string | null): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+  return match ? isoDate(Number(match[1]), Number(match[2]), Number(match[3])) : undefined;
+}
+
+function parseTime(raw: string): string | undefined {
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(raw.trim());
+  if (!m || (!m[2] && !m[3])) return undefined;
+  let hour = Number(m[1]);
+  const minute = Number(m[2] ?? 0);
+  const meridian = m[3]?.toLowerCase();
+  if (minute > 59 || (meridian ? hour < 1 || hour > 12 : hour > 23)) return undefined;
+  if (meridian) hour = hour % 12 + (meridian === 'pm' ? 12 : 0);
+  return String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
+}
+
+function dateParts(raw: string): { datePart: string; time?: string } {
+  const value = raw.trim();
+  const time = parseTime(value);
+  if (time) return { datePart: '', time };
+  const ending = /(?:\s+(?:at\s+)?|T)(\d{1,2}:\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))$/i.exec(value);
+  return ending
+    ? { datePart: value.slice(0, ending.index).trim(), time: parseTime(ending[1]) }
+    : { datePart: value.replace(/T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?$/i, '').trim() };
+}
+
+function parseDate(raw: string, context: TravelParseContext): string | undefined {
+  let value = dateParts(raw).datePart;
+  const weekday = /^(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\s*,?\s+/i.exec(value);
+  if (weekday) value = value.slice(weekday[0].length);
+  const weekdayIndex = weekday ? WEEKDAYS.indexOf(weekday[1].slice(0, 3).toLowerCase()) : -1;
+  const checked = (year: number, month: number, day: number) => {
+    const date = isoDate(year, month, day);
+    return date && (weekdayIndex === -1 || new Date(date + 'T00:00:00Z').getUTCDay() === weekdayIndex) ? date : undefined;
+  };
+  let match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value);
+  if (match) return checked(Number(match[1]), Number(match[2]), Number(match[3]));
+  const monthFirst = /^([a-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s+(\d{4}))?$/i.exec(value);
+  const dayFirst = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})(?:\s*,?\s+(\d{4}))?$/i.exec(value);
+  if (monthFirst || dayFirst) {
+    const month = MONTHS[(monthFirst ? monthFirst[1] : dayFirst![2]).toLowerCase()] ?? 0;
+    const day = Number(monthFirst ? monthFirst[2] : dayFirst![1]);
+    const year = monthFirst ? monthFirst[3] : dayFirst![3];
+    if (year) return checked(Number(year), month, day);
+    // A weekday alone does not identify a year. Only infer from explicit user
+    // context. A pair of trip dates must contain the inferred date.
+    const start = explicitContextDate(context.tripStartDate);
+    const end = explicitContextDate(context.tripEndDate);
+    if (start && end && start > end) return undefined;
+    const years = new Set<number>();
+    if (context.year !== undefined && Number.isInteger(context.year)) years.add(context.year);
+    else if (start && end) {
+      const a = Number(start.slice(0, 4)), b = Number(end.slice(0, 4));
+      if (b - a > 1) return undefined;
+      years.add(a); years.add(b);
+    } else if (start || end) years.add(Number((start ?? end)!.slice(0, 4)));
+    const candidates = [...years].map(y => checked(y, month, day)).filter((date): date is string =>
+      Boolean(date && (!start || date >= start) && (!end || date <= end)));
+    return unique(candidates);
+  }
+  match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
   if (match) {
     const a = Number(match[1]), b = Number(match[2]), year = Number(match[3]);
-    if (a > 12 && b <= 12) return isoDate(year, b, a);
-    if (b > 12 && a <= 12) return isoDate(year, a, b);
+    if (a > 12 && b <= 12) return checked(year, b, a);
+    if (b > 12 && a <= 12) return checked(year, a, b);
   }
   return undefined;
 }
@@ -246,76 +326,240 @@ function unique<T>(values: T[]): T | undefined {
   return new Set(values).size === 1 ? values[0] : undefined;
 }
 
-/** Parse only labeled text and common room facts, never retain the raw confirmation. */
-export function parseTravelDetails(text: string): TravelDetails {
+function nativeAddress(value: string): string | undefined {
+  const address = safeText(value, 200);
+  if (!address || identifyLabel(address).key || !/\p{L}/u.test(address)) return undefined;
+  // An address is identifiable by a number plus address punctuation or a
+  // known street/address indicator. Never turn a navigation button into an address.
+  if (/^(?:copy|show|get|open|view|directions|map|navigate)\b/i.test(address)) return undefined;
+  if (!(/\d/.test(address) && /[,#]|\b(?:street|st\.?|road|rd\.?|avenue|ave\.?|calle|carrera|carretera|avenida|lane|ln\.?|drive|dr\.?|boulevard|blvd\.?)\b/i.test(address))) return undefined;
+  return address;
+}
+
+function nativeHeading(value: string): string | undefined {
+  const title = safeText(value, 180);
+  if (!title || identifyLabel(title).key || nativeAddress(title) || parseTime(title) ||
+      /^(?:your|show|view|add|manage|copy|get|open|read|see|about|contact|payment|reservation|confirmation|booked|travelers|guests)\b/i.test(title)) return undefined;
+  if (!/^[\p{L}\p{N}]/u.test(title) || !/\p{L}/u.test(title) || title.split(/\s+/).length < 2 ||
+    /\b(?:details|instructions|password|code|receipt)\b/i.test(title) ||
+    /(?:^|\s)[£€$¥]\s*\d|\b\d+(?:\.\d+)?\s*(?:guests?|bedrooms?|beds|baths?)\b/i.test(title)) return undefined;
+  return title;
+}
+
+function roomFact(value: string): { key: 'guests'|'bedrooms'|'bathrooms'|'beds'; number: number } | undefined {
+  const room = /^(\d{1,3}(?:[.,]\d)?)\s+(guests?|bedrooms?|beds?|baths?|bathrooms?)$/i.exec(value.trim());
+  if (!room) return undefined;
+  const unit = room[2].toLowerCase();
+  const key = unit.startsWith('guest') ? 'guests' : unit.startsWith('bedroom') ? 'bedrooms' : /^beds?$/.test(unit) ? 'beds' : 'bathrooms';
+  const number = numericFact(room[1], key);
+  return number === undefined ? undefined : { key, number };
+}
+
+/** Recognize the visible property card/header only, not the booking guest selector.
+ * Search results and copy/paste can wrap bullet facts onto separate lines.
+ */
+function nativeListingHeader(lines: string[]) {
+  const candidates: {name?:string;location:string;facts:Partial<Record<'guests'|'bedrooms'|'bathrooms'|'beds',number>>}[]=[];
+  for(let index=0;index<lines.length;index++){
+    const titleLine=lines[index].replace(/^#{1,3}\s*/,'');
+    const header=/^(?:(?:entire|private|shared)\s+)?(?:villa|home|house|apartment|condo|rental unit|cabin|cottage|room|guesthouse|hotel|townhouse|loft|bungalow|serviced apartment|guest suite)\s+in\s+(.+)$/i.exec(titleLine);
+    if(!header)continue;
+    const location=safeText(header[1],120);
+    if(!location)continue;
+    const facts:Partial<Record<'guests'|'bedrooms'|'bathrooms'|'beds',number>>={};
+    for(const candidate of lines.slice(index+1,index+8)){
+      const normalized=candidate.replace(/^\d{1,2}\.\s*[·•]?\s*/,'');
+      const matches=normalized.split(/[·•|]/).map(roomFact).filter((x):x is NonNullable<ReturnType<typeof roomFact>>=>Boolean(x));
+      if(!matches.length)break;
+      for(const fact of matches)facts[fact.key]=fact.number;
+    }
+    if(Object.keys(facts).length<2)continue;
+    // The actual listing headline precedes the Share/Save controls. Exclude
+    // navigation, photo and booking prompts; only accept a nearby known anchor.
+    const preceding=lines.slice(Math.max(0,index-24),index);
+    let name:string|undefined;
+    const share=preceding.findLastIndex(x=>/^share$/i.test(x));
+    if(share>0) {
+      const title=preceding[share-1].replace(/^#+\s*/,'');
+      if(!/^(?:share|save|photos|amenities|reviews|location|show all photos|guest favorite|add|select|check|welcome|homes|experiences)$/i.test(title))name=safeText(title,180);
+    }
+    if(!name){
+      const marked=preceding.filter(x=>/^#\s+/.test(x)).at(-1);
+      if(marked)name=safeText(marked.replace(/^#\s+/,''),180);
+    }
+    // Screenshot/copy of only the heading may have no Share button. A simple
+    // title on the immediately previous line is still anchored to this block.
+    if(!name&&index>0){const prior=lines[index-1];if(!/^(?:photos|amenities|reviews|location|show all photos|save|share)$/i.test(prior))name=nativeHeading(prior);}
+    candidates.push({name,location,facts});
+  }
+  return candidates.length===1?candidates[0]:undefined;
+}
+
+type ParsedPrice = NonNullable<ReturnType<typeof parsePrice>>;
+
+/** Parse labeled and recognizable native page text locally; never retain raw confirmation text. */
+export function parseTravelDetails(text: string, context: TravelParseContext = {}): TravelDetails {
   const lines = text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const listingHeader=context.kind==='stay'?nativeListingHeader(lines):undefined;
   const strings: Partial<Record<keyof TravelDetails, string[]>> = {};
-  const numberFields = { bedrooms: [] as number[], bathrooms: [] as number[], guests: [] as number[] };
-  const prices: { price: number; currency?: string }[] = [];
-  const totals: { price: number; currency?: string }[] = [];
+  const numberFields = { bedrooms: [] as number[], bathrooms: [] as number[], guests: [] as number[], bookedGuests: [] as number[], beds: [] as number[] };
+  const prices: ParsedPrice[] = [];
+  const totals: ParsedPrice[] = [];
+  const fromPrices: ParsedPrice[] = [];
+  const nativeNames: string[] = [];
+  const listingLocations: string[] = [];
+  const standaloneStayNames: string[] = [];
   const push = (key: keyof TravelDetails, value?: string) => {
     if (value !== undefined) (strings[key] ??= []).push(value);
   };
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
+    // OCR can read the two reservation columns row-wise. Only parse this exact
+    // heading plus a two-date row; otherwise leave the layout for manual review.
+    if (context.kind === 'stay' && /^check[- ]?in\s+(?:[|·]\s*)?check[- ]?out$/i.test(line)) {
+      const dates = lines[index + 1] ?? '';
+      const weekdayPair = /^(.+?)\s+(?=(?:sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\s*,?\s+)(.+)$/i.exec(dates);
+      const isoPair = /^(\d{4}-\d{2}-\d{2})\s+(\d{4}-\d{2}-\d{2})$/.exec(dates);
+      const pair = weekdayPair ?? isoPair;
+      if (pair) {
+        push('checkIn', parseDate(pair[1], context));
+        push('checkOut', parseDate(pair[2], context));
+        index++;
+        const times = lines[index + 1] ?? '';
+        const timePair = /^(\d{1,2}:\d{2}(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))\s+(\d{1,2}:\d{2}(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))$/i.exec(times);
+        if (timePair) {
+          push('checkInTime', parseTime(timePair[1]));
+          push('checkOutTime', parseTime(timePair[2]));
+          index++;
+        }
+      }
+      continue;
+    }
     const labeled = identifyLabel(line);
     if (labeled.key) {
       const key = labeled.key;
       if (key === 'ignore') continue;
       const next = lines[index + 1];
-      const value = labeled.value || (next && !identifyLabel(next).key ? next : '');
+      const fromNext = !labeled.value && Boolean(next && !identifyLabel(next).key);
+      const value = labeled.value || (fromNext ? next : '');
       if (!value) continue;
+      // Skip a consumed continuation line rather than reinterpreting "10 guests"
+      // in a booked-guests section as maximum occupancy.
+      if (fromNext) index++;
       switch (key) {
         case 'name': case 'location': case 'description': push(key, safeText(value, key === 'description' ? 1000 : 200)); break;
+        case 'gettingThere': push('location', nativeAddress(value)); break;
         case 'duration': {
           const duration = safeText(value, 80);
           if (duration && /\b\d+(?:[.,]\d+)?\s*(?:hours?|hrs?|minutes?|mins?|days?|weeks?|h|m)\b/i.test(duration)) push(key, duration);
           break;
         }
-        case 'bedrooms': case 'bathrooms': case 'guests': {
+        case 'bedrooms': case 'bathrooms': case 'guests': case 'bookedGuests': case 'beds': {
           const n = numericFact(value, key);
           if (n !== undefined) numberFields[key].push(n);
           break;
         }
-        case 'checkIn': case 'checkOut': push(key, parseDate(value)); break;
+        case 'checkIn': case 'checkOut': {
+          const timeKey = key === 'checkIn' ? 'checkInTime' : 'checkOutTime';
+          const details = dateParts(value);
+          push(key, parseDate(value, context));
+          // The old context-free parser stays backward-compatible; native block
+          // time extraction is explicitly enabled for stay import.
+          if (context.kind === 'stay') {
+            const separateTime = lines[index + 1] ? parseTime(lines[index + 1]) : undefined;
+            push(timeKey, details.time ?? separateTime);
+            if (separateTime && !details.time) index++;
+          }
+          break;
+        }
+        case 'checkInTime': case 'checkOutTime': push(key, parseTime(value)); break;
         case 'currency': push(key, currencyCode(value)); break;
-        case 'price': case 'totalPrice': {
+        case 'price': case 'totalPrice': case 'fromPrice': {
+          // A "From" rate is an activity estimate, never a stay total.
+          if (key === 'fromPrice' && context.kind !== 'activity') break;
           const price = parsePrice(value, labeled.currency);
-          if (price) (key === 'totalPrice' ? totals : prices).push(price);
+          if (price) (key === 'totalPrice' ? totals : key === 'fromPrice' ? fromPrices : prices).push(price);
           break;
         }
       }
       continue;
     }
 
-    // Airbnb room summaries often have unlabeled bullet facts:
-    // "6 guests · 3 bedrooms · 2.5 baths". Never scrape arbitrary prose.
-    for (const fact of line.split(/[·•|]/)) {
-      const room = /^(\d{1,3}(?:[.,]\d)?)\s+(guests?|bedrooms?|baths?|bathrooms?)$/i.exec(fact.trim());
-      if (!room) continue;
-      const key = room[2].toLowerCase().startsWith('guest') ? 'guests' : room[2].toLowerCase().startsWith('bedroom') ? 'bedrooms' : 'bathrooms';
-      const n = numericFact(room[1], key);
-      if (n !== undefined) numberFields[key].push(n);
+    // Airbnb room summaries often contain "Villa in City · ★New · 3 bedrooms ·
+    // 4 beds · 2 baths". Parse exact bullet facts, not arbitrary prose.
+    const bullets = line.split(/[·•|]/).map(fact => fact.trim());
+    const facts = bullets.map(roomFact).filter((fact): fact is NonNullable<ReturnType<typeof roomFact>> => Boolean(fact));
+    for (const fact of facts) numberFields[fact.key].push(fact.number);
+
+    // Anchored preview heading. Prefer a nearby specific property heading over
+    // the generic "Villa in City" listing type. Keep only a matching unique name.
+    if (context.kind === 'stay' && facts.length && /^(?:villa|home|house|apartment|condo|cabin|cottage|room|guesthouse|hotel|townhouse|loft|bungalow)\s+in\s+(.+)$/i.test(bullets[0])) {
+      const typeLocation = /\s+in\s+(.+)$/i.exec(bullets[0])?.[1];
+      const location = typeLocation ? safeText(typeLocation, 120) : undefined;
+      if (location) listingLocations.push(location);
+      const nearby = [lines[index - 1], lines[index + 1]].filter(Boolean).map(nativeHeading).filter((heading): heading is string =>
+        Boolean(heading && /\b(?:casa|villa|hotel|boutique|house|home|resort|apartment|condo|suite|lodge|cabin|retreat|cottage)\b/i.test(heading)));
+      const specific = unique(nearby);
+      nativeNames.push(specific ?? bullets[0]);
+    }
+
+    // A specific property heading at the top of a reservation capture is also
+    // usable when nearby reservation/check-in anchors identify this as a stay.
+    if (context.kind === 'stay' && index < 5 && !facts.length) {
+      const title = nativeHeading(line);
+      if (title && /\b(?:casa|villa|hotel|boutique|house|home|resort|apartment|condo|suite|lodge|cabin|retreat|cottage)\b/i.test(title) &&
+        lines.slice(index + 1, index + 10).some(candidate =>
+          /^reservation details$|^check[- ]?in(?:\b|\s*:)/i.test(candidate))) {
+        standaloneStayNames.push(title);
+      }
+    }
+
+    // Activity provider title immediately before an explicit rating and "From" rate.
+    // Strong structural anchors prevent treating arbitrary first lines as titles.
+    if (context.kind === 'activity' && /^\d(?:\.\d{1,2})?\s*\/\s*5(?:\s*\(\d+\))?$/.test(line)
+      && lines.slice(index + 1, index + 5).some(candidate => identifyLabel(candidate).key === 'fromPrice')) {
+      const heading = lines[index - 1] && nativeHeading(lines[index - 1]);
+      if (heading && /\b(?:tour|kayak(?:ing)?|snorkel(?:ing)?|cruise|experience|hike|trek|excursion|walk|adventure|lesson|class|trip|museum|ride|sail|safari|diving)\b/i.test(heading)) {
+        nativeNames.push(heading);
+      }
     }
   }
 
   const result: TravelDetails = {};
-  for (const key of ['name', 'location', 'checkIn', 'checkOut', 'duration', 'description'] as const) {
+  for (const key of ['name', 'location', 'checkIn', 'checkOut', 'checkInTime', 'checkOutTime', 'duration', 'description'] as const) {
     const value = unique(strings[key] ?? []);
     if (value !== undefined) result[key] = value;
   }
-  for (const key of ['bedrooms', 'bathrooms', 'guests'] as const) {
-    const value = unique(numberFields[key]);
+  if (!strings.name?.length) {
+    const heading = listingHeader?.name ?? unique(nativeNames.length ? nativeNames : standaloneStayNames);
+    if (heading) result.name = heading;
+  }
+  if (!strings.location?.length) {
+    const location = listingHeader?.location ?? unique(listingLocations);
+    if (location) result.location = location;
+  }
+  for (const key of ['bedrooms', 'bathrooms', 'guests', 'bookedGuests', 'beds'] as const) {
+    const value = key !== 'bookedGuests' && listingHeader?.facts[key] !== undefined ? listingHeader.facts[key] : unique(numberFields[key]);
     if (value !== undefined) result[key] = value;
   }
-  // Totals take precedence over other price labels. Conflicting totals are left blank.
-  const candidates = totals.length ? totals : prices;
+  // Totals take precedence over prices, which take precedence over "From"
+  // estimates. Conflicting amounts or currencies remain unpopulated.
+  const candidates = totals.length ? totals : prices.length ? prices : fromPrices;
   const amount = unique(candidates.map(candidate => candidate.price));
   const currencies = [...(strings.currency ?? []), ...candidates.flatMap(candidate => candidate.currency ? [candidate.currency] : [])];
   const currency = unique(currencies);
-  // If currencies conflict, don't silently attach the wrong unit to the amount.
-  if (amount !== undefined && new Set(currencies).size <= 1) result.price = amount;
+  if (amount !== undefined && new Set(currencies).size <= 1 && !(context.kind === 'activity' && amount === 0 && /\b(?:sold out|out of stock|unavailable|not available)\b/i.test(text))) {
+    result.price = amount;
+    if (!totals.length && !prices.length && fromPrices.length) result.priceIsFrom = true;
+    // "$" is not inherently USD. Fill USD only with explicit caller-provided
+    // user selection, and surface that assumption before the traveler saves.
+    if (!currencies.length && context.expectedCurrency?.toUpperCase() === 'USD' &&
+        candidates.length && candidates.every(candidate => candidate.bareDollar)) {
+      result.currency = 'USD';
+      result.currencyNeedsReview = true;
+    }
+  }
   if (currency !== undefined) result.currency = currency;
   if (result.checkIn && result.checkOut && result.checkOut <= result.checkIn) {
     delete result.checkIn;
@@ -327,9 +571,26 @@ export function parseTravelDetails(text: string): TravelDetails {
 /** Apply only an unambiguous amount/currency pair; never re-label an existing amount. */
 export function importedPricing(text: string, parsed: TravelDetails, kind: 'stay' | 'activity'): { price: string; currency: string; priceBasis: 'unspecified' | 'per_person' | 'total' } | null {
   if (parsed.price === undefined || !parsed.currency) return null;
-  const total = /(?:^|\n)\s*(?:(?:booking|grand)\s+total|total(?:\s+(?:price|amount|cost))?)(?:\s*\([a-z]{3}\))?\s*(?:[:–—-]|$)/i.test(text);
-  const perPerson = /(?:^|\n)\s*(?:estimated\s+)?(?:price|cost)\s+per\s+(?:person|adult|guest)|(?:^|\n)\s*per person price\b|\b(?:USD|EUR|COP|GBP|CAD|MXN|\$)\s*\d[^\n]{0,35}(?:\/|per\s+)(?:person|adult|guest)\b/i.test(text);
-  const priceBasis = total ? 'total' : perPerson ? 'per_person' : 'unspecified';
+  const lines = text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const matched: ('unspecified' | 'per_person' | 'total')[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const label = identifyLabel(lines[index]);
+    if (label.key !== 'price' && label.key !== 'totalPrice' && label.key !== 'fromPrice') continue;
+    if (label.key === 'fromPrice' && kind !== 'activity') continue;
+    const fromNext = !label.value && Boolean(lines[index + 1] && !identifyLabel(lines[index + 1]).key);
+    const value = label.value || (fromNext ? lines[index + 1] : '');
+    const candidate = parsePrice(value, label.currency);
+    if (!candidate || candidate.price !== parsed.price || (candidate.currency && candidate.currency !== parsed.currency)) continue;
+    // Associate the basis with the actual selected amount, not unrelated section
+    // headers or a failed/invalid price elsewhere in pasted material.
+    const following = lines[index + (fromNext ? 2 : 1)] ?? '';
+    const perPerson = /\bper\s+(?:person|adult|guest)\b/i.test(lines[index]) ||
+      /(?:\/|\bper\s+)(?:person|adult|guest)\s*$/i.test(value) ||
+      /^per (?:person|adult|guest)$/i.test(following);
+    matched.push(label.key === 'totalPrice' ? 'total' : perPerson ? 'per_person' : 'unspecified');
+  }
+  if (!matched.length) return null;
+  const priceBasis = matched.includes('total') ? 'total' : matched.includes('per_person') ? 'per_person' : 'unspecified';
   if (kind === 'stay' && priceBasis !== 'total') return null;
   return { price: parsed.price.toString(), currency: parsed.currency, priceBasis };
 }
@@ -337,6 +598,15 @@ export function importedPricing(text: string, parsed: TravelDetails, kind: 'stay
 /** Guest counts on receipts may mean booked travelers. Import only explicit maximum capacity. */
 export function importedStayCapacity(text: string): number | undefined {
   const lines = text.split(/\r?\n/);
+  const header = nativeListingHeader(lines.map(x=>x.trim()).filter(Boolean));
+  if (header?.facts.guests !== undefined) return header.facts.guests;
+  for(const line of lines) {
+    const bullets=line.trim().split(/[·•|]/).map(x=>x.trim());
+    if(bullets.length>2 && /^(?:villa|home|house|apartment|condo|cabin|cottage|room|guesthouse|hotel|townhouse|loft|bungalow)\s+in\s+.+$/i.test(bullets[0])){
+      const fact=bullets.map(roomFact).find(x=>x?.key==='guests');
+      if(fact)return fact.number;
+    }
+  }
   const capacity: string[] = [];
   for (let index = 0; index < lines.length; index++) {
     if (/^\s*(?:guest capacity|max guests|capacity)\s*(?::|[–—-]|$)/i.test(lines[index])) {

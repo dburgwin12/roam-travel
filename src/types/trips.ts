@@ -3,6 +3,8 @@ export type TripRole = 'owner' | 'co_organizer' | 'member';
 
 export type SuggestionStatus = 'suggested' | 'approved' | 'rejected';
 
+export type PriceQualifier = 'estimate' | 'from' | 'exact';
+
 export type PriceBasis = 'unspecified' | 'per_person' | 'total';
 
 export type VoteChoice = 'yes' | 'maybe' | 'no';
@@ -33,6 +35,7 @@ export interface ActivitySuggestion {
   price_amount: number | null;
   price_currency: string;
   price_basis: PriceBasis;
+  price_qualifier: PriceQualifier;
   duration: string | null;
   image_path: string | null;
   created_by: string;
@@ -55,6 +58,7 @@ export interface NewActivity {
   price?: number;
   currency?: string;
   priceBasis?: PriceBasis;
+  priceQualifier?: PriceQualifier;
   duration?: string;
   scheduledDate?: string;
   imagePath?: string | null;

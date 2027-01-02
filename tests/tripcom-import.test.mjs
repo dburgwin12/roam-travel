@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { canonicalTripcomUrl, isPublicTripcomAddress, parseTripcomActivity, importTripcomActivity } from '../src/lib/tripcom-import.ts';
+
+const URL = 'https://us.trip.com/things-to-do/detail/123456';
+function fixture({ id = 123456, name = 'Sample reef tour', unit = 'person', type = 'AggregateOffer', price = 35.06, sourceUrl = URL, currency = 'USD', location = 'Coral Bay', duration } = {}) {
+  const graph = {
+    '@graph': [
+      { '@type': 'Organization', name: 'Trip.com' },
+      { '@type': 'Product', sku: id, '@id': sourceUrl + '#product', name,
+        image: 'https://example.test/never-import.jpg',
+        description: 'Do not copy copyrighted marketing prose.',
+        offers: { '@type': type, url: sourceUrl, lowPrice: price, price, priceCurrency: currency },
+      },
+    ],
+  };
+  const nextData = {
+    props: { pageProps: { initialState: { __STATE_MAP__: { PageModel: { ds: { getProductInfo: [
+      { productId: 999999, basicInfo: { duration: '8 hours' }, cityInfo: { destinationInfos: [{ enName: 'Unrelated location' }] }},
+      { productId: id, priceInfo: { priceUnit: unit }, cityInfo: { destinationInfos: [{ enName: location }] }, basicInfo: { duration } },
+    ] } } } } } },
+  };
+  return '<html><script type="application/ld+json">' + JSON.stringify(graph) + '</script><script id="__NEXT_DATA__" type="application/json">' + JSON.stringify(nextData) + '</script></html>';
+}
+
+test('strict canonical URL allowlist rejects private, lookalike, normalized and tokenized inputs', () => {
+  assert.equal(canonicalTripcomUrl(URL), URL);
+  for (const invalid of [
+    'http://us.trip.com/things-to-do/detail/123456',
+    'https://trip.com/things-to-do/detail/123456',
+    'https://us.trip.com.evil.example/things-to-do/detail/123456',
+    'https://user:secret@us.trip.com/things-to-do/detail/123456',
+    'https://us.trip.com:443/things-to-do/detail/123456',
+    'https://us.trip.com/things-to-do/other/../detail/123456',
+    'https://us.trip.com/things-to-do/detail/%31',
+    URL + '?eid=secret',
+    URL + '#secret',
+    URL + '/booking',
+    'https://127.0.0.1/things-to-do/detail/123456',
+    'https://[::1]/things-to-do/detail/123456',
+    'https://us.trip.com/things-to-do/locales/en-US',
+  ]) assert.equal(canonicalTripcomUrl(invalid), null, invalid);
+});
+
+test('explicit anticipated public IPv4 only', () => {
+  assert.equal(isPublicTripcomAddress('93.184.216.34'), true);
+  assert.equal(isPublicTripcomAddress('8.8.8.8'), true);
+  for (const address of ['127.0.0.1', '10.0.0.1', '172.23.1.2', '192.168.0.1', '169.254.169.254', '100.64.0.2', '0.0.0.0', '224.0.0.1', '255.255.255.255', '192.0.2.1', '198.51.100.1', '203.0.113.1', '::1', '::ffff:127.0.0.1', '999.123.1.2']) {
+    assert.equal(isPublicTripcomAddress(address), false, address);
+  }
+});
+
+test('matches exact public product and parses only attributed facts', () => {
+  const result = parseTripcomActivity(fixture({ duration: 'PT2H30M' }), URL);
+  assert.deepEqual(result, {
+    details: { name: 'Sample reef tour', price: 35.06, currency: 'USD', priceQualifier: 'from', priceBasis: 'per_person', location: 'Coral Bay', duration: '2 hr 30 min' },
+    source: 'Trip.com', sourceUrl: URL,
+  });
+  assert.ok(!('image' in result.details));
+  assert.ok(!('description' in result.details));
+});
+
+test('unknown basis and duration stay unknown; never use unrelated product', () => {
+  const result = parseTripcomActivity(fixture({ unit: 'unknown', duration: '12:00:00' }), URL);
+  assert.equal(result.details.priceBasis, 'unspecified');
+  assert.equal(result.details.duration, undefined);
+  assert.equal(result.details.location, 'Coral Bay');
+});
+
+test('explicit total and exact price qualifiers preserved', () => {
+  const result = parseTripcomActivity(fixture({ type: 'Offer', unit: 'group', price: 150 }), URL);
+  assert.equal(result.details.priceQualifier, 'exact');
+  assert.equal(result.details.priceBasis, 'total');
+  assert.equal(result.details.price, 150);
+});
+
+test('wrong ID, wrong source, script injection and malformed markup rejected', () => {
+  assert.equal(parseTripcomActivity(fixture({ id: 999999 }), URL), null);
+  assert.equal(parseTripcomActivity(fixture({ sourceUrl: 'https://example.test/private' }), URL), null);
+  assert.equal(parseTripcomActivity(fixture({ name: '<script>alert(1)</script>' }), URL), null);
+  assert.equal(parseTripcomActivity('<script type="application/ld+json">{not-json}</script>', URL), null);
+  assert.equal(parseTripcomActivity('<h1>Unstructured challenge or login page</h1>', URL), null);
+});
+
+test('price without valid currency does not autofill', () => {
+  const result = parseTripcomActivity(fixture({ currency: 'invalid' }), URL);
+  assert.equal(result.details.price, undefined);
+  assert.equal(result.details.priceBasis, undefined);
+});
+
+test('unsupported URL returns before network lookup', async () => {
+  assert.equal(await importTripcomActivity('https://127.0.0.1/'), null);
+});

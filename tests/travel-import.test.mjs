@@ -131,3 +131,98 @@ test('reject sensitive content even if accidentally included in an editable fiel
     'Guest name: Private guest',
   ].join('\n')), {});
 });
+
+test('native reservation text extracts year-qualified stay, times, booked count and a reviewed USD default', () => {
+  const input = [
+    'Casa Azul Boutique Villa',
+    'Reservation details',
+    'Check-in',
+    'Fri, Jun 11',
+    '3:00 PM',
+    'Checkout',
+    'Wed, Jun 16',
+    '11:00 AM',
+    'Getting there',
+    '100 Example Street, Sample City',
+    'Copy address',
+    'Get directions',
+    'Who’s coming',
+    '7 guests',
+    'Payment info',
+    'Payment details',
+    'Total cost: $1,234.56',
+    'Manage payment',
+  ].join('\n');
+  assert.deepEqual(parseTravelDetails(input, {
+    kind: 'stay', tripStartDate: '2027-06-11', tripEndDate: '2027-06-16', expectedCurrency: 'USD',
+  }), {
+    name: 'Casa Azul Boutique Villa',
+    location: '100 Example Street, Sample City',
+    checkIn: '2027-06-11', checkOut: '2027-06-16',
+    checkInTime: '15:00', checkOutTime: '11:00',
+    bookedGuests: 7, price: 1234.56, currency: 'USD', currencyNeedsReview: true,
+  });
+  const noContext = parseTravelDetails(input, { kind: 'stay' });
+  assert.equal(noContext.checkIn, undefined);
+  assert.equal(noContext.checkOut, undefined);
+  assert.equal(noContext.currency, undefined);
+  assert.equal(noContext.guests, undefined);
+  assert.equal(noContext.bookedGuests, 7);
+  assert.equal(noContext.price, 1234.56);
+});
+
+test('native room preview separates the destination and specific nearby property title', () => {
+  const input = 'Villa in Sample City · ★New · 4 bedrooms · 5 beds · 2.5 baths\nCasa Azul Boutique Villa';
+  assert.deepEqual(parseTravelDetails(input, { kind: 'stay' }), {
+    name: 'Casa Azul Boutique Villa', location: 'Sample City', bedrooms: 4, beds: 5, bathrooms: 2.5,
+  });
+  assert.deepEqual(parseTravelDetails('Villa in Sample City · ★New · 4 bedrooms · 5 beds · 2.5 baths', { kind: 'stay' }), {
+    name: 'Villa in Sample City', location: 'Sample City', bedrooms: 4, beds: 5, bathrooms: 2.5,
+  });
+});
+
+test('yearless date inference checks weekdays and explicit trip windows; OCR columns parse row-wise', () => {
+  const rows = 'Check-in Checkout\nFri, Jun 11 Wed, Jun 16\n3:00 PM 11:00 AM';
+  assert.deepEqual(parseTravelDetails(rows, { kind: 'stay', year: 2027 }), {
+    checkIn: '2027-06-11', checkOut: '2027-06-16', checkInTime: '15:00', checkOutTime: '11:00',
+  });
+  assert.deepEqual(parseTravelDetails(rows, { kind: 'stay', year: 2028 }), {
+    checkInTime: '15:00', checkOutTime: '11:00',
+  });
+  assert.deepEqual(parseTravelDetails('Check-in: Dec 31\nCheckout: Jan 2', {
+    kind: 'stay', tripStartDate: '2027-12-30', tripEndDate: '2028-01-04',
+  }), { checkIn: '2027-12-31', checkOut: '2028-01-02' });
+  assert.deepEqual(parseTravelDetails('Check-in: Jan 3\nCheckout: Jan 5', {
+    kind: 'stay', tripStartDate: '2027-08-01', tripEndDate: '2027-08-08',
+  }), {});
+  assert.deepEqual(parseTravelDetails('Check-in: Tue, Jun 11, 2027'), {});
+  assert.deepEqual(parseTravelDetails('Getting there\nCopy address\nGet directions', { kind: 'stay' }), {});
+});
+
+test('native activity provider price and title from anchored rating and From rate', () => {
+  const text = 'Example Cove: Kayaking Tour with Snorkeling\n4.8/5\nFrom\n$25.06\nper person\nCurrency: USD';
+  assert.deepEqual(parseTravelDetails(text, { kind: 'activity' }), {
+    name: 'Example Cove: Kayaking Tour with Snorkeling',
+    price: 25.06, currency: 'USD', priceIsFrom: true,
+  });
+  assert.deepEqual(parseTravelDetails('From\n$25.06\nper person', { kind: 'stay', expectedCurrency: 'USD' }), {});
+  assert.deepEqual(parseTravelDetails('Price: $75', { kind: 'activity', expectedCurrency: 'USD' }), {
+    price: 75, currency: 'USD', currencyNeedsReview: true,
+  });
+  assert.deepEqual(parseTravelDetails('Price: $75', { kind: 'activity', expectedCurrency: 'CAD' }), { price: 75 });
+  assert.deepEqual(parseTravelDetails('Price: CAD 75', { kind: 'activity', expectedCurrency: 'USD' }), {
+    price: 75, currency: 'CAD',
+  });
+});
+
+test('native property header captures real listing-like room facts rather than checkout picker guests', () => {
+  const text='2 Bedroom Seaside Apartment\nShare\nSave\nShow all photos\nEntire rental unit in Coastal City, Colombia\n· 4 guests ·\n· 2 bedrooms ·\n· 3 beds ·\n· 2 baths\nAdd your travel dates for exact pricing\nGuests\n1 guest';
+  const parsed=parseTravelDetails(text,{kind:'stay'});
+  assert.equal(parsed.name,'2 Bedroom Seaside Apartment');
+  assert.equal(parsed.location,'Coastal City, Colombia');
+  assert.equal(parsed.guests,4);
+  assert.equal(parsed.bedrooms,2);
+  assert.equal(parsed.beds,3);
+  assert.equal(parsed.bathrooms,2);
+  assert.equal(parsed.price,undefined);
+});

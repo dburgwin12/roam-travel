@@ -138,7 +138,7 @@ export default function DashboardPage() {
       <section className={`rh-hero ${!featuredTrip || isCartagena(featuredTrip.destination) ? 'rh-hero-coast' : 'rh-hero-world'}`} aria-labelledby="rh-hero-heading">
         <div className="rh-hero-top">
           <span className="rh-hero-badge"><Users size={15}/>{featuredTrip ? 'YOUR GROUP GETAWAY' : 'A NEW ADVENTURE'}</span>
-          {(!featuredTrip || isCartagena(featuredTrip.destination)) && <span className="rh-hero-credit">Illustrative travel photo</span>}
+          {(!featuredTrip || isCartagena(featuredTrip.destination)) && <span className="rh-hero-credit">Cartagena street · Wikimedia Commons</span>}
         </div>
         <div className="rh-hero-content">
           <div>

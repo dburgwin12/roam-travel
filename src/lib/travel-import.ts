@@ -323,3 +323,26 @@ export function parseTravelDetails(text: string): TravelDetails {
   }
   return result;
 }
+
+/** Apply only an unambiguous amount/currency pair; never re-label an existing amount. */
+export function importedPricing(text: string, parsed: TravelDetails, kind: 'stay' | 'activity'): { price: string; currency: string; priceBasis: 'unspecified' | 'per_person' | 'total' } | null {
+  if (parsed.price === undefined || !parsed.currency) return null;
+  const total = /(?:^|\n)\s*(?:(?:booking|grand)\s+total|total(?:\s+(?:price|amount|cost))?)(?:\s*\([a-z]{3}\))?\s*(?:[:–—-]|$)/i.test(text);
+  const perPerson = /(?:^|\n)\s*(?:estimated\s+)?(?:price|cost)\s+per\s+(?:person|adult|guest)|(?:^|\n)\s*per person price\b|\b(?:USD|EUR|COP|GBP|CAD|MXN|\$)\s*\d[^\n]{0,35}(?:\/|per\s+)(?:person|adult|guest)\b/i.test(text);
+  const priceBasis = total ? 'total' : perPerson ? 'per_person' : 'unspecified';
+  if (kind === 'stay' && priceBasis !== 'total') return null;
+  return { price: parsed.price.toString(), currency: parsed.currency, priceBasis };
+}
+
+/** Guest counts on receipts may mean booked travelers. Import only explicit maximum capacity. */
+export function importedStayCapacity(text: string): number | undefined {
+  const lines = text.split(/\r?\n/);
+  const capacity: string[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    if (/^\s*(?:guest capacity|max guests|capacity)\s*(?::|[–—-]|$)/i.test(lines[index])) {
+      capacity.push(lines[index]);
+      if (!/[:–—-]\s*\S/.test(lines[index]) && index + 1 < lines.length) capacity.push(lines[index + 1]);
+    }
+  }
+  return parseTravelDetails(capacity.join('\n')).guests;
+}

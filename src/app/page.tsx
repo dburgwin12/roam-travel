@@ -5,7 +5,7 @@ import { ArrowRight, CalendarDays, Compass, Heart, MapPin, Menu, Plus, Search, U
 
 const experiences = [
   { id: 1, name: 'Sunset sail through the bay', type: 'Experience', area: 'Cartagena Bay', price: 65, image: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1100&q=85', tag: 'Group favorite' },
-  { id: 2, name: 'Discover the colorful Old City', type: 'Culture', area: 'Walled City', price: 35, image: 'https://images.unsplash.com/photo-1536098561742-ca998e48cbcc?w=1100&q=85', tag: 'Explore together' },
+  { id: 2, name: 'Discover the colorful Old City', type: 'Culture', area: 'Walled City', price: 35, image: '/images/cartagena-street.jpg', tag: 'Explore together' },
   { id: 3, name: 'Island escape & turquoise water', type: 'Beach', area: 'Rosario Islands', price: 95, image: 'https://images.unsplash.com/photo-1500375592092-40eb2168fd21?w=1100&q=85', tag: 'Day trip' },
   { id: 4, name: 'A night of Colombian flavors', type: 'Food', area: 'Getsemaní', price: 48, image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1100&q=85', tag: 'Food & nightlife' },
 ];

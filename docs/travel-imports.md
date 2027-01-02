@@ -6,13 +6,13 @@ Roam's signed-in dashboard and trip workspace now use the photo-led travel desig
 
 - Enter an Airbnb public listing URL or private reservation/share URL.
 - Public listing IDs are normalized and saved as links. Reservation links are recognized, but not saved or fetched; they can contain access tokens and require Airbnb authentication.
-- Paste plain text from your confirmation, or load a local .txt file; the parser extracts explicitly labeled name, location, dates, total, currency, bedrooms, bathrooms, and guest capacity. Review all fields. Unavailable or ambiguous currency/dates remain for manual entry.
+- Paste plain text from your confirmation, or load a local .txt file; the parser extracts explicitly labeled name, location, dates, total, currency, bedrooms, bathrooms, and explicit maximum guest capacity. Booked guest count is not treated as maximum capacity. Review all fields. Unavailable or ambiguous currency/dates remain for manual entry.
 - Upload a photo you are authorized to share. Roam re-encodes photos to remove EXIF metadata; private storage requires an authenticated member of that trip.
 - Organizer confirmation remains separate from a suggestion. Pending suggestions can be edited by their creator; only organizers may confirm or approve.
 
 ## Activities
 
-Enter a public URL or paste the activity description or confirmation. An English Wikipedia article supports deterministic title and attributed short description import through its official API. Generic tour provider links are saved, but do not trigger scraping. Prices, location, duration, description, date and photos can be filled from pasted details or entered manually. Provider-specific live prices and imagery require separately authorized provider integration. No AI or paid service is used.
+Enter a public URL or paste the activity description or confirmation. An English Wikipedia article supports deterministic title and attributed short description import through its official API. Generic tour provider links are saved, but do not trigger scraping. Prices (per-person, group total, or unspecified), location, duration, description, date and photos can be filled from pasted details or entered manually. Provider-specific live prices and imagery require separately authorized provider integration. No AI or paid service is used.
 
 ## Privacy
 

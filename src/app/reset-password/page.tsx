@@ -111,10 +111,9 @@ export default function ResetPasswordPage() {
     </> : <>
       <p>Updating the password for <strong className="account-email">{accountEmail}</strong>.</p>
       <form onSubmit={savePassword}>
-        <label htmlFor="newPassword">New password</label>
-        <input id="newPassword" type="password" minLength={8} required value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" />
-        <label htmlFor="confirmPassword">Confirm new password</label>
-        <input id="confirmPassword" type="password" minLength={8} required value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="new-password" />
+        <AuthPasswordField id="newPassword" label="New password" value={password} onChange={setPassword} minLength={8} disabled={busy} autoComplete="new-password"/>
+        <AuthPasswordField id="confirmPassword" label="Confirm new password" value={confirmation} onChange={setConfirmation} minLength={8} disabled={busy} autoComplete="new-password" invalid={Boolean(confirmation)&&password!==confirmation} describedBy={confirmation&&password!==confirmation?'reset-mismatch':undefined}/>
+        {confirmation&&password!==confirmation&&<p className="auth-field-error" id="reset-mismatch" role="status">Your passwords do not match.</p>}
         <button className="primary" type="submit" disabled={busy||(Boolean(confirmation)&&password!==confirmation)}>{busy ? 'Updating…' : 'Update password'}</button>
       </form>
       {message && <p role="status">{message}</p>}

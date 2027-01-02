@@ -516,6 +516,21 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
       }
     }
 
+    // A printed Trip.com activity page has an explicit Product ID and
+    // breadcrumb ending in "local experience". Only use those paired
+    // structural anchors, not an arbitrary title or recommendation.
+    if(context.kind==='activity'&&/^product id\s*(?::\s*\d{1,20})?$/i.test(line)&&index>1){
+      const idInline=/\d{1,20}$/.test(line);
+      const followingId=lines[index+1]===':'?lines[index+2]:lines[index+1];
+      const title=nativeHeading(lines[index-1].replace(/\s*\|\s*Trip\.com$/i,''));
+      const previous=lines.slice(Math.max(0,index-6),index-1);
+      const place=unique(previous.map(candidate=>/^(.{2,120}?) local experiences?$/i.exec(candidate)?.[1]).filter((value):value is string=>Boolean(value)));
+      if(title&&place&&(idInline||/^\d{1,20}$/.test(followingId??''))){
+        nativeNames.push(title);
+        const clean=safeText(place,120);if(clean)listingLocations.push(clean);
+      }
+    }
+
     // Activity provider title immediately before an explicit rating and "From" rate.
     // Strong structural anchors prevent treating arbitrary first lines as titles.
     if (context.kind === 'activity' && /^\d(?:\.\d{1,2})?\s*\/\s*5(?:\s*\(\d+\))?$/.test(line)

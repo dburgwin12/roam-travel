@@ -233,3 +233,17 @@ test('printed Airbnb overview resolves repeated short and complete matching addr
   const conflict='Getting there\n12 Example Avenue, Sample City\nGetting there\n13 Example Avenue, Sample City';
   assert.equal(parseTravelDetails(conflict,{kind:'stay'}).location,undefined);
 });
+
+test('printed Trip.com activity facts use Product ID and location breadcrumb, with no guessed costs',()=>{
+  const text=['Example harbor tour | Trip.com','Home','Sample City local experience','Example harbor tour with snorkeling','Product ID',':','123456','View all 11 photos','Example harbor tour with snorkeling','Join-in tour','Highlights'].join('\n');
+  const parsed=parseTravelDetails(text,{kind:'activity'});
+  assert.equal(parsed.name,'Example harbor tour with snorkeling');
+  assert.equal(parsed.location,'Sample City');
+  assert.equal(parsed.price,undefined);
+  const priced=parseTravelDetails(text+'\nFrom US$45.50 per person\nDuration: 4 hours',{kind:'activity'});
+  assert.equal(priced.price,45.5);
+  assert.equal(priced.currency,'USD');
+  assert.equal(priced.priceIsFrom,true);
+  assert.equal(priced.duration,'4 hours');
+  assert.equal(parseTravelDetails('Random recommendation\nProduct ID: 123456',{kind:'activity'}).name,undefined);
+});

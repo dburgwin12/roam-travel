@@ -4,7 +4,7 @@ import '../dashboard/dashboard.css';
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
-import { pathWithAuthDestination, safeAuthDestination } from '@/lib/auth-destination';
+import { pathWithAuthDestination, recoveryCallbackUrl, safeAuthDestination } from '@/lib/auth-destination';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -30,12 +30,10 @@ export default function ForgotPasswordPage() {
     setBusy(true);
     setMessage('');
     try {
-      const callback = new URL('/auth/callback', window.location.origin);
-      callback.searchParams.set('next', '/reset-password');
-      callback.searchParams.set('returnTo', next);
+      const callback = recoveryCallbackUrl(window.location.origin,next,process.env.NEXT_PUBLIC_VERCEL_ENV);
 
       const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: callback.toString(),
+        redirectTo: callback,
       });
       if (error) {
         setMessage(error.status === 429
@@ -45,7 +43,7 @@ export default function ForgotPasswordPage() {
       }
 
       // Give the same response regardless of whether an account exists.
-      setMessage('If an account exists for this email, we sent a reset link. Check your inbox and Spam folder, and open the newest link in this same browser.');
+      setMessage('If an account exists for this email, your reset request has been accepted. Check your inbox and Spam folder, and open the newest link in this same browser.');
     } catch {
       setMessage('Password recovery is temporarily unavailable. Please try again.');
     } finally {

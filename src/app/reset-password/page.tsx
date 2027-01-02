@@ -3,6 +3,7 @@
 import '../dashboard/dashboard.css';
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
+import AuthPasswordField from '@/components/AuthPasswordField';
 import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
 import { pathWithAuthDestination, safeAuthDestination } from '@/lib/auth-destination';
@@ -114,7 +115,7 @@ export default function ResetPasswordPage() {
         <input id="newPassword" type="password" minLength={8} required value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" />
         <label htmlFor="confirmPassword">Confirm new password</label>
         <input id="confirmPassword" type="password" minLength={8} required value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="new-password" />
-        <button className="primary" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>
+        <button className="primary" type="submit" disabled={busy||(Boolean(confirmation)&&password!==confirmation)}>{busy ? 'Updating…' : 'Update password'}</button>
       </form>
       {message && <p role="status">{message}</p>}
     </>}

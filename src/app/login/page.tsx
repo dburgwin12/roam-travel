@@ -1,10 +1,10 @@
 'use client';
 import '../dashboard/dashboard.css';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
-import { safeAuthDestination } from '@/lib/auth-destination';
+import { pathWithAuthDestination, safeAuthDestination } from '@/lib/auth-destination';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,6 +13,20 @@ export default function LoginPage() {
   const [createAccount, setCreateAccount] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reset') === 'success') {
+      setMessage('Password updated. Sign in with your new password.');
+    } else if (params.get('authError') === 'link') {
+      setMessage('This link could not open a session. If your email is confirmed, sign in below. Otherwise open your newest confirmation email in the browser where you signed up.');
+    }
+  }, []);
+
+  function openPasswordRecovery() {
+    const next = new URLSearchParams(window.location.search).get('next');
+    router.push(pathWithAuthDestination('/forgot-password', next));
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,7 +43,7 @@ export default function LoginPage() {
     setBusy(false);
     if (error) { setMessage(error.message); return; }
     if (createAccount && !data.session) {
-      setMessage('Check your email to confirm your account, then sign in.');
+      setMessage('Check your email to confirm your account. If you don’t see it, check Spam. Open the newest link in this same browser, then sign in if needed.');
       return;
     }
     router.push(next);
@@ -48,7 +62,8 @@ export default function LoginPage() {
       <button className="primary" disabled={busy} type="submit">{busy ? 'Please wait…' : createAccount ? 'Create account' : 'Sign in'}</button>
     </form>
     {message && <p role="status">{message}</p>}
-    <button className="textbutton" onClick={() => {setCreateAccount(!createAccount);setMessage('');}}>
+    {!createAccount && <button className="textbutton" type="button" onClick={openPasswordRecovery}>Forgot password?</button>}
+    <button className="textbutton" type="button" onClick={() => {setCreateAccount(!createAccount);setMessage('');}}>
       {createAccount ? 'Already have an account? Sign in' : 'New to Roam? Create an account'}
     </button>
   </div></main>;

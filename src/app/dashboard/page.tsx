@@ -225,7 +225,7 @@ export default function DashboardPage() {
             <label htmlFor="triptitle">Trip name</label>
             <input id="triptitle" value={title} required maxLength={200} disabled={creating} onChange={event=>{setTitleEdited(true);setTitle(event.target.value);}} placeholder="Your trip name"/>
             {titleEdited&&destination.trim()&&<button type="button" className="rh-use-title" disabled={creating} onClick={()=>{setTitleEdited(false);setTitle(suggestTripName(destination,startDate,selectedCity));}}>Use suggested trip name</button>}
-            <DestinationField id="destination" label="Main destination" placeholder="City, country or region" value={destination} disabled={creating} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);if(!titleEdited)setTitle(suggestTripName(value,startDate,city));}}/>
+            <DestinationField id="destination" label="Main destination" allowAreas placeholder="City, country or region" value={destination} disabled={creating} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);if(!titleEdited)setTitle(suggestTripName(value,startDate,city));}}/>
             <div className="rh-date-row">
               <div><label htmlFor="tripstart">Start date <span>(optional)</span></label><input type="date" id="tripstart" value={startDate} disabled={creating} onChange={event=>{const value=event.target.value;setStartDate(value);if(!titleEdited)setTitle(suggestTripName(destination,value,selectedCity));}}/></div>
               <div><label htmlFor="tripend">End date <span>(optional)</span></label><input type="date" id="tripend" value={endDate} disabled={creating} min={startDate || undefined} onChange={event=>setEndDate(event.target.value)}/></div>

@@ -5,6 +5,8 @@ import {
   cityWikiRequest, verifiedCityPage, commonsCityRequest, licensedCityPhoto, validTripCoverPath,
   type DestinationCity, type CoverAttribution,
 } from './destination-cover-core';
+import { exactDestinationArea,areaLandscapeRequest,areaLandscapeCandidates } from './destination-areas';
+import { bundledAreaCover } from './destination-area-covers';
 import { weatherLocationQuery, geocodingWeatherUrl, resolveWeatherLocation } from './trip-weather';
 import { prepareTripPhoto, removeTripPhoto, TRIP_PHOTOS_BUCKET } from './trip-photos';
 
@@ -36,24 +38,43 @@ export async function searchDestinationCities(input:string,signal?:AbortSignal):
   try{return await withTimeout(async inner=>parseCitySuggestions(input,await officialJson(request,inner)),6000,signal);}
   catch{return [];}
 }
-export async function getLicensedDestinationCover(destination:string,preferred?:DestinationCity|null,signal?:AbortSignal):Promise<{file:File;attribution:CoverAttribution;city:DestinationCity}|null>{
+export async function getLicensedDestinationCover(destination:string,preferred?:DestinationCity|null,signal?:AbortSignal):Promise<{file:File;attribution:CoverAttribution;city:DestinationCity|null}|null>{
   try{
     return await withTimeout(async inner=>{
       let city:DestinationCity|null=null;
-      if(preferred&&normalizeDestination(destinationLabel(preferred))===normalizeDestination(destination))city=preferred;
-      else{
-        const query=weatherLocationQuery(destination);if(!query)return null;
-        const data=await officialJson(new URL(geocodingWeatherUrl(query)),inner);
-        const resolved=resolveWeatherLocation(query,data);if(resolved.status!=='resolved')return null;
-        const rows=(data as {results?:unknown[]}|null)?.results;
-        if(!Array.isArray(rows))return null;
-        const matched=rows.map(cityFromGeocode).find(candidate=>candidate&&candidate.latitude===resolved.location.latitude&&candidate.longitude===resolved.location.longitude&&candidate.country===resolved.location.country);
-        if(!matched)return null;city=matched;
+      const area=exactDestinationArea(destination);
+      const bundled=bundledAreaCover(destination);
+      if(bundled){
+        const response=await fetch(bundled.url,{method:'GET',credentials:'omit',redirect:'error',signal:inner});
+        const chunks=await readBounded(response,MAX_IMAGE);
+        if(chunks?.length&&response.headers.get('content-type')?.split(';')[0]==='image/jpeg')return {file:new File(chunks,'destination-cover.jpg',{type:'image/jpeg'}),attribution:bundled.attribution,city:null};
+        // The official photo metadata remains available as fallback if the
+        // bundled public asset could not be read.
       }
-      const page=verifiedCityPage(city,await officialJson(cityWikiRequest(city),inner));
-      if(!page)return null;
-      const commons=commonsCityRequest(page.filename);if(!commons)return null;
-      const photo=licensedCityPhoto(page.filename,await officialJson(commons,inner));if(!photo)return null;
+      let photo:ReturnType<typeof licensedCityPhoto>=null;
+      if(area){
+        const filenames=area.coverFile?[area.coverFile]:areaLandscapeCandidates(await officialJson(areaLandscapeRequest(area),inner));
+        const results=await Promise.allSettled(filenames.slice(0,4).map(async filename=>{
+          const request=commonsCityRequest(filename);return request?licensedCityPhoto(filename,await officialJson(request,inner)):null;
+        }));
+        photo=results.flatMap(result=>result.status==='fulfilled'&&result.value?[result.value]:[])[0]??null;
+      }else{
+        if(preferred&&normalizeDestination(destinationLabel(preferred))===normalizeDestination(destination))city=preferred;
+        else{
+          const query=weatherLocationQuery(destination);if(!query)return null;
+          const data=await officialJson(new URL(geocodingWeatherUrl(query)),inner);
+          const resolved=resolveWeatherLocation(query,data);if(resolved.status!=='resolved')return null;
+          const rows=(data as {results?:unknown[]}|null)?.results;
+          if(!Array.isArray(rows))return null;
+          const matched=rows.map(cityFromGeocode).find(candidate=>candidate&&candidate.latitude===resolved.location.latitude&&candidate.longitude===resolved.location.longitude&&candidate.country===resolved.location.country);
+          if(!matched)return null;city=matched;
+        }
+        const page=verifiedCityPage(city,await officialJson(cityWikiRequest(city),inner));
+        if(!page)return null;
+        const commons=commonsCityRequest(page.filename);if(!commons)return null;
+        photo=licensedCityPhoto(page.filename,await officialJson(commons,inner));
+      }
+      if(!photo)return null;
       // The Commons API returned a validated official image host/path. Tracking
       // query parameters are stripped before this bounded direct download.
       const r=await fetch(photo.url,{method:'GET',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:inner});

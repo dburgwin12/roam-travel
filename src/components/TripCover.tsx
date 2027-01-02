@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GroupTrip } from '@/types/trips';
 import { CARTAGENA_COVER_ATTRIBUTION, coverMatchesDestination, isCartagenaColombiaDestination, safeCoverAttribution, validTripCoverPath, type CoverAttribution } from '@/lib/destination-cover-core';
+import {bundledAreaCover,isBundledAreaCoverUrl} from '@/lib/destination-area-covers';
 import { TRIP_PHOTOS_BUCKET } from '@/lib/trip-photos';
 import './trip-cover.css';
 
@@ -36,18 +37,20 @@ export function useTripCover(client:SupabaseClient|null,trip?:GroupTrip|null,use
     return()=>{active=false;if(url)URL.revokeObjectURL(url);};
   },[client,path,key]);
 
-  const imageUrl=key&&loaded.key===key?loaded.url:null;
+  const privateUrl=key&&loaded.key===key?loaded.url:null;
+  const bundled=trip&&trip.cover_mode!=='none'&&trip.cover_mode!=='manual'?bundledAreaCover(trip.destination):null;
+  const imageUrl=privateUrl??bundled?.url??null;
   return {
     imageUrl,
     fallback,
-    attribution:imageUrl?safeCoverAttribution(trip?.cover_photo_attribution):fallback==='cartagena'?CARTAGENA_COVER_ATTRIBUTION:null,
+    attribution:privateUrl?safeCoverAttribution(trip?.cover_photo_attribution):bundled?.attribution??(fallback==='cartagena'?CARTAGENA_COVER_ATTRIBUTION:null),
     loading:Boolean(key&&loaded.key!==key),
     staleAutomatic,
   };
 }
 
 export function tripCoverBackground(imageUrl:string|null|undefined,variant:'hero'|'card'='hero'):CSSProperties|undefined{
-  if(!imageUrl||!imageUrl.startsWith('blob:'))return undefined;
+  if(!imageUrl||(!imageUrl.startsWith('blob:')&&!isBundledAreaCoverUrl(imageUrl)))return undefined;
   return {backgroundImage:`${variant==='hero'?'linear-gradient(105deg,#123b34e3 0%,#20594e8c 60%,#20594e38)':'linear-gradient(180deg,#142d2b35,transparent)'},url("${imageUrl}")`,backgroundSize:'cover',backgroundPosition:'center 52%'};
 }
 

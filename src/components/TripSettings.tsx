@@ -52,7 +52,7 @@ export default function TripSettings({ client, trip, onSaved }: Props) {
     <form onSubmit={saveSettings}>
       <label htmlFor="tripName">Trip name</label>
       <input id="tripName" required value={title} onChange={event => setTitle(event.target.value)} />
-      <DestinationField id="tripDestination" label="Main destination" placeholder="City, country or region" value={destination} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);}}/>
+      <DestinationField id="tripDestination" label="Main destination" allowAreas placeholder="City, country or region" value={destination} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);}}/>
       <label htmlFor="tripStart">Start date</label>
       <input id="tripStart" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} />
       <label htmlFor="tripEnd">End date</label>

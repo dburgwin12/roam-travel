@@ -1,0 +1,14 @@
+These representative landscape photographs are reused under Creative Commons
+Attribution-ShareAlike 4.0. The photographs may be scaled/cropped for display;
+the supplied images are Wikimedia Commons 960px thumbnail derivatives under
+the same license. Application source code is not part of these image licenses.
+
+japan.jpg
+Mount Fuji from Lake Kawaguchi (2015-10-26).jpg — Alpsdake
+https://commons.wikimedia.org/wiki/File:Mount_Fuji_from_Lake_Kawaguchi_(2015-10-26).jpg
+https://creativecommons.org/licenses/by-sa/4.0/
+
+europe.jpg
+Aiguille du Goûter.jpg (European Alps) — Jacek Rużyczka
+https://commons.wikimedia.org/wiki/File:Aiguille_du_Go%C3%BBter.jpg
+https://creativecommons.org/licenses/by-sa/4.0/

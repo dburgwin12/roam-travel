@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CalendarDays, Compass, LogOut, MapPin, Plus, Users, Luggage, Sparkles } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
+import { clearDevicePushOnSignOut } from '@/lib/push-notifications';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
 import { getMyTrips } from '@/lib/trips';
 import type { GroupTrip } from '@/types/trips';
@@ -92,6 +93,7 @@ export default function DashboardPage() {
     if (signingOut || !client) return;
     setSigningOut(true);
     try {
+      if(user)await clearDevicePushOnSignOut(client,user.id);
       const { error } = await client.auth.signOut();
       if (error) throw error;
       router.push('/login');

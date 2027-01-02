@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Compass, House, MapPin, Plus, Users, Plane, Clock, CircleCheck, Pencil, ExternalLink } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Compass, House, MapPin, Plus, Users, Plane, Clock, CircleCheck, Pencil, ExternalLink, MessageCircle, WalletCards } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
 import TripInvitations from '@/components/TripInvitations';
@@ -12,6 +12,10 @@ import TripSettings from '@/components/TripSettings';
 import TripWeather from '@/components/TripWeather';
 import TravelDetailsForm from '@/components/TravelDetailsForm';
 import TripPhoto from '@/components/TripPhoto';
+import TripChat, { TripAnnouncementSummary, useTripChatUnread } from '@/components/TripChat';
+import TripMoney from '@/components/TripMoney';
+import TripPush from '@/components/TripPush';
+import { dispatchAnnouncementPush } from '@/lib/push-notifications';
 import { getTripSuggestions, reviewActivity, suggestActivity, updateActivity, voteOnActivity } from '@/lib/trips';
 import { getTripAccommodations, reviewAccommodation, suggestAccommodation, updateAccommodation } from '@/lib/accommodations';
 import { classifyTravelUrl } from '@/lib/travel-import';
@@ -19,9 +23,9 @@ import type { ActivitySuggestion, GroupTrip, TripRole, VoteChoice } from '@/type
 import type { TripAccommodation } from '@/types/accommodations';
 import './trip.css';
 
-type Tab='home'|'stay'|'plans'|'crew';
+type Tab='home'|'stay'|'plans'|'money'|'chat'|'crew';
 type Editor={kind:'stay';existing?:TripAccommodation}|{kind:'activity';existing?:ActivitySuggestion};
-const tabs = [{id:'home',label:'Home',icon:House},{id:'stay',label:'Stay',icon:BedDouble},{id:'plans',label:'Plans',icon:Compass},{id:'crew',label:'Crew',icon:Users}] as const;
+const tabs = [{id:'home',label:'Home',icon:House},{id:'stay',label:'Stay',icon:BedDouble},{id:'plans',label:'Plans',icon:Compass},{id:'money',label:'Money',icon:WalletCards},{id:'chat',label:'Chat',icon:MessageCircle},{id:'crew',label:'Crew',icon:Users}] as const;
 function dateLabel(date:string|null) {
   return date?new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'Not set';
 }
@@ -51,6 +55,8 @@ export default function TripPage() {
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const canApprove=role==='owner'||role==='co_organizer';
+  const unread=useTripChatUnread(client,trip?.id,user?.id);
+  useEffect(()=>{const requested=new URLSearchParams(window.location.search).get('tab');if(requested&&tabs.some(t=>t.id===requested))setTab(requested as Tab);},[params.tripId]);
 
   async function refreshData(){
     if(!client)return;
@@ -105,7 +111,7 @@ export default function TripPage() {
     const votes=item.experience_votes??[];
     const canEdit=canApprove||(item.created_by===currentUser.id&&item.status==='suggested');
     return <article key={item.id} className="travel-card">
-      <TripPhoto key={item.image_path??'empty'} client={currentClient} path={item.image_path} kind="activity" alt={item.title}/>
+      <TripPhoto key={item.image_path??'empty'} client={currentClient} path={item.image_path} kind="activity" alt={item.title} attribution={item.photo_attribution}/>
       <div className="travel-card-body"><div className="travel-card-top"><span className={'travel-pill '+item.status}>{item.status==='approved'?'Confirmed plan':item.status==='rejected'?'Not selected':'Open for voting'}</span>{canEdit&&!compact&&<button className="travel-icon-btn" aria-label={'Edit '+item.title} onClick={()=>openEditor({kind:'activity',existing:item})}><Pencil size={17}/></button>}</div>
         <h3>{item.title}</h3>
         {item.location&&<p className="travel-meta"><MapPin size={15}/>{item.location}</p>}
@@ -138,11 +144,12 @@ export default function TripPage() {
     <div className="roam-trip-inner">
       <header className="travel-nav"><Link className="brand" href="/dashboard"><span className="brandmark">✳</span> roam<span className="branddot">.</span></Link><Link className="travel-back" href="/dashboard"><ArrowLeft size={16}/> All trips</Link></header>
       <section className={'travel-hero '+(cartagena?'cartagena':'')}><div className="travel-hero-content"><div className="travel-hero-top"><span className="travel-hero-kicker">YOUR GROUP GETAWAY</span><span className="travel-role"><Users size={15}/>{role==='co_organizer'?'Co-organizer':role==='owner'?'Trip owner':'Traveler'}</span></div><div><span className="travel-hero-sub">Your next adventure</span><h1>{trip.title}</h1><p><MapPin size={17}/>{trip.destination}</p><p><CalendarDays size={17}/>{trip.start_date?dateLabel(trip.start_date)+(trip.end_date?' – '+dateLabel(trip.end_date):''):'Trip dates to be decided'}</p></div>{cartagena&&<small className="travel-hero-caption">Cartagena street · Wikimedia Commons</small>}</div></section>
-      <nav className="travel-tabs" aria-label="Trip navigation">{tabs.map(({id,label,icon:Icon})=><button type="button" className={id===tab?'active':''} aria-current={id===tab?'page':undefined} key={id} onClick={()=>openTab(id)}><Icon size={20}/><span>{label}</span></button>)}</nav>
+      <nav className="travel-tabs" aria-label="Trip navigation">{tabs.map(({id,label,icon:Icon})=><button type="button" className={id===tab?'active':''} aria-current={id===tab?'page':undefined} key={id} onClick={()=>openTab(id)}><Icon size={20}/><span>{label}</span>{id==='chat'&&unread>0&&<b className="travel-unread" aria-label={unread+' unread messages'}>{unread>99?'99+':unread}</b>}</button>)}</nav>
       {message&&<p className="notice travel-notice" role="status">{message}</p>}
       {tab==='home'&&<section className="travel-content">
         <div className="travel-section-title"><div><span className="roam-eyebrow">THE GOOD STUFF STARTS HERE</span><h2>Your trip at a glance.</h2><p>Everything you and your crew are planning, in one place.</p></div></div>
         <div className="travel-stats"><button onClick={()=>openTab('stay')}><House size={23}/><span><small>Your stay</small><strong>{confirmed?'Confirmed':stayPending.length?stayPending.length+' option'+(stayPending.length===1?'':'s'):'Not selected'}</strong></span><ArrowRight size={18}/></button><button onClick={()=>openTab('plans')}><Compass size={23}/><span><small>Confirmed plans</small><strong>{approved.length}</strong></span><ArrowRight size={18}/></button><button onClick={()=>openTab('plans')}><CircleCheck size={23}/><span><small>Waiting for votes</small><strong>{pending.length}</strong></span><ArrowRight size={18}/></button></div>
+        <TripAnnouncementSummary client={client} tripId={trip.id} userId={user.id} onOpen={()=>openTab('chat')}/>
         <TripWeather destination={trip.destination} startDate={trip.start_date} endDate={trip.end_date}/>
         <div className="travel-section-title"><div><span className="roam-eyebrow">WHERE YOU’LL STAY</span><h2>Your group accommodation</h2></div><button className="travel-secondary" onClick={()=>openTab('stay')}>View stays <ArrowRight size={16}/></button></div>
         {confirmed?<div className="travel-card-grid">{renderStayCard(confirmed,true)}</div>:<div className="travel-empty"><House size={33}/><div><h3>{stayPending.length?'Your crew is choosing a stay':'Find your home away from home'}</h3><p>{stayPending.length?'Compare suggestions and confirm the best fit.':'Suggest a property or bring in your booking confirmation.'}</p></div><button className="primary" onClick={()=>openEditor({kind:'stay'})}><Plus size={17}/> Add a stay</button></div>}
@@ -159,6 +166,8 @@ export default function TripPage() {
         {editor?.kind==='activity'&&<TravelDetailsForm key={editor.existing?.id??'new-activity'} kind="activity" existing={editor.existing} client={client} tripId={params.tripId} userId={user.id} tripStartDate={trip.start_date} tripEndDate={trip.end_date} tripTitle={trip.title} onCancel={()=>setEditor(null)} onSave={async value=>{if(editor.existing)await updateActivity(client,editor.existing.id,value);else await suggestActivity(client,params.tripId,user.id,value);await afterSave();}}/>}
         {suggestions.length?<div className="travel-card-grid">{[...approved,...pending,...suggestions.filter(x=>x.status==='rejected')].map(item=>renderActivityCard(item))}</div>:!editor&&<div className="travel-empty"><Compass size={36}/><div><h3>No activities suggested yet</h3><p>Add an excursion link or details to kick things off.</p></div></div>}
       </section>}
+      {tab==='money'&&<section className="travel-content"><TripMoney key={trip.id+user.id} client={client} tripId={trip.id} userId={user.id} confirmedStay={confirmed} canApprove={canApprove}/></section>}
+      {tab==='chat'&&<section className="travel-content"><TripChat key={trip.id+user.id} client={client} tripId={trip.id} userId={user.id} canAnnounce={canApprove} tripTitle={trip.title} onAnnouncementPosted={process.env.NEXT_PUBLIC_ROAM_VAPID_KEY?(id)=>dispatchAnnouncementPush(trip.id,id):undefined}/><TripPush client={client} tripId={trip.id} userId={user.id}/></section>}
       {tab==='crew'&&<section className="travel-content"><div className="travel-section-title"><div><span className="roam-eyebrow">BETTER TOGETHER</span><h2>Your travel crew.</h2><p>Manage your trip, invitations and traveler roles.</p></div></div><div className="travel-crew-grid"><TripMembers client={client} tripId={params.tripId} isOwner={role==='owner'}/>{role==='owner'&&<TripInvitations client={client} tripId={params.tripId} ownerId={user.id}/>}</div>{role==='owner'&&<TripSettings client={client} trip={trip} onSaved={setTrip}/>}</section>}
       <footer className="travel-footer"><span>✳ roam.</span> Made for the moments that matter.</footer>
     </div>

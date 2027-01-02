@@ -226,3 +226,10 @@ test('native property header captures real listing-like room facts rather than c
   assert.equal(parsed.bathrooms,2);
   assert.equal(parsed.price,undefined);
 });
+
+test('printed Airbnb overview resolves repeated short and complete matching address, not conflicting addresses',()=>{
+  const input='Getting there\n12 Example Avenue\nGetting there\n12 Example Avenue, Sample City, Region 12345, Country\nCopy address';
+  assert.equal(parseTravelDetails(input,{kind:'stay'}).location,'12 Example Avenue, Sample City, Region 12345, Country');
+  const conflict='Getting there\n12 Example Avenue, Sample City\nGetting there\n13 Example Avenue, Sample City';
+  assert.equal(parseTravelDetails(conflict,{kind:'stay'}).location,undefined);
+});

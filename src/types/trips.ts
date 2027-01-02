@@ -1,3 +1,4 @@
+import type { PhotoAttribution } from '@/lib/wikimedia-photo';
 /** Roles are assigned by the trip owner, never by the traveler. */
 export type TripRole = 'owner' | 'co_organizer' | 'member';
 
@@ -38,6 +39,7 @@ export interface ActivitySuggestion {
   price_qualifier: PriceQualifier;
   duration: string | null;
   image_path: string | null;
+  photo_attribution?: PhotoAttribution | null;
   created_by: string;
   status: SuggestionStatus;
   reviewed_by: string | null;
@@ -62,5 +64,6 @@ export interface NewActivity {
   duration?: string;
   scheduledDate?: string;
   imagePath?: string | null;
+  photoAttribution?: PhotoAttribution | null;
   notes?: string;
 }

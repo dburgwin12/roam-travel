@@ -408,6 +408,7 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
   const fromPrices: ParsedPrice[] = [];
   const nativeNames: string[] = [];
   const listingLocations: string[] = [];
+  const nativeAddresses: string[] = [];
   const standaloneStayNames: string[] = [];
   const push = (key: keyof TravelDetails, value?: string) => {
     if (value !== undefined) (strings[key] ??= []).push(value);
@@ -449,7 +450,7 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
       if (fromNext) index++;
       switch (key) {
         case 'name': case 'location': case 'description': push(key, safeText(value, key === 'description' ? 1000 : 200)); break;
-        case 'gettingThere': push('location', nativeAddress(value)); break;
+        case 'gettingThere': { const address=nativeAddress(value);if(address)nativeAddresses.push(address);break; }
         case 'duration': {
           const duration = safeText(value, 80);
           if (duration && /\b\d+(?:[.,]\d+)?\s*(?:hours?|hrs?|minutes?|mins?|days?|weeks?|h|m)\b/i.test(duration)) push(key, duration);
@@ -536,7 +537,14 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
     if (heading) result.name = heading;
   }
   if (!strings.location?.length) {
-    const location = listingHeader?.location ?? unique(listingLocations);
+    // Printed reservation overviews can repeat a shortened street address and
+    // later show the complete address. Accept the fuller address only when all
+    // the other explicit Getting there addresses are matching prefixes.
+    const normalizeAddress = (input:string) => input.toLowerCase().replace(/[,.;\s]+/g,' ').trim();
+    const byLength=[...nativeAddresses].sort((a,b)=>normalizeAddress(b).length-normalizeAddress(a).length);
+    const longest=byLength[0];
+    const fullNative=longest&&byLength.every(address=>normalizeAddress(longest)===normalizeAddress(address)||normalizeAddress(longest).startsWith(normalizeAddress(address)+' '))?longest:undefined;
+    const location = fullNative ?? (nativeAddresses.length?undefined:listingHeader?.location ?? unique(listingLocations));
     if (location) result.location = location;
   }
   for (const key of ['bedrooms', 'bathrooms', 'guests', 'bookedGuests', 'beds'] as const) {

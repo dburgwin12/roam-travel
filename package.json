@@ -12,8 +12,9 @@
     "test:imports": "node --experimental-strip-types --test tests/travel-import.test.mjs tests/public-activity-import.test.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "prepare:ocr": "node scripts/prepare-ocr.mjs",
-    "prebuild": "npm run prepare:ocr",
-    "predev": "npm run prepare:ocr"
+    "prebuild": "npm run prepare:ocr && npm run prepare:pdf",
+    "predev": "npm run prepare:ocr && npm run prepare:pdf",
+    "prepare:pdf": "node scripts/prepare-pdf.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
@@ -21,15 +22,18 @@
     "@tesseract.js-data/eng": "1.0.0",
     "lucide-react": "^0.468.0",
     "next": "^15.3.0",
+    "pdfjs-dist": "5.6.205",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tesseract.js": "6.0.1"
+    "tesseract.js": "6.0.1",
+    "web-push": "4.0.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/web-push": "3.6.4",
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.3.0",
     "typescript": "^5.8.0"

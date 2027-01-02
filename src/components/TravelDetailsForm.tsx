@@ -3,8 +3,11 @@ import { FormEvent, useState, type InputHTMLAttributes } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Camera, FileText, ImagePlus, Link2, Sparkles, ExternalLink, ClipboardPaste } from 'lucide-react';
 import { classifyTravelUrl, parseTravelDetails, importedPricing, importedStayCapacity } from '@/lib/travel-import';
-import { importPublicActivity } from '@/lib/public-activity-import';
-import { recognizeBookingScreenshots } from '@/lib/booking-ocr';
+import { importPublicActivity, wikipediaActivityRequest } from '@/lib/public-activity-import';
+import { importWikipediaPhoto, safePhotoAttribution, type PhotoAttribution } from '@/lib/wikimedia-photo';
+import { recognizeBookingScreenshots, recognizeBookingScreenshotPages } from '@/lib/booking-ocr';
+import { readBookingPdf } from '@/lib/pdf-confirmation';
+import PdfPhotoPicker from '@/components/PdfPhotoPicker';
 import { uploadTripPhoto, removeTripPhoto } from '@/lib/trip-photos';
 import type { ActivitySuggestion, NewActivity, PriceBasis, PriceQualifier } from '@/types/trips';
 import type { NewAccommodation, TripAccommodation } from '@/types/accommodations';
@@ -40,7 +43,10 @@ export default function TravelDetailsForm(props: Props) {
   const stay=props.kind==='stay';
   const [draft,setDraft]=useState<Draft>(()=>defaultDraft(props));
   const [confirmation,setConfirmation]=useState('');
+  const [localPdfText,setLocalPdfText]=useState('');
   const [photo,setPhoto]=useState<File|null>(null);
+  const [pdfPhotos,setPdfPhotos]=useState<File[]>([]);
+  const [photoAttribution,setPhotoAttribution]=useState<PhotoAttribution|null>(null);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
   const [progress,setProgress]=useState('');
@@ -48,7 +54,7 @@ export default function TravelDetailsForm(props: Props) {
   const inferredYear=props.tripStartDate?.slice(0,4)??props.tripTitle?.match(/\b20\d{2}\b/)?.[0]??'';
   const [importYear,setImportYear]=useState(inferredYear);
   const identified=draft.source.trim()?classifyTravelUrl(draft.source.trim()):null;
-  const change=(key:keyof Draft,value:string)=>setDraft(previous=>({...previous,[key]:value}));
+  const change=(key:keyof Draft,value:string)=>{if(key==='source'&&photoAttribution){setPhoto(null);setPhotoAttribution(null);}setDraft(previous=>({...previous,[key]:value}));};
   const field=(key:keyof Draft,label:string,type='text',placeholder='',extra:InputHTMLAttributes<HTMLInputElement>={})=><label className="travel-field">{label}<input {...extra} type={type} value={draft[key]} placeholder={placeholder} onChange={e=>change(key,e.target.value)}/></label>;
   const originalLink=identified?.kind==='airbnb-reservation'?undefined:identified?.url;
 
@@ -56,8 +62,8 @@ export default function TravelDetailsForm(props: Props) {
     const liveLink=identified?.url;
     let provider:ProviderDetails|null=null;
     let providerFailure='';
-    if(identified?.kind==='invalid') throw new Error('Use a valid HTTPS link, or leave the link blank.');
-    if(stay && identified?.kind==='public') throw new Error('For a stay, use an Airbnb listing or reservation link.');
+    if(fetchLink&&!input.trim()&&identified?.kind==='invalid') throw new Error('Use a valid HTTPS link, or leave the link blank. You can still import a saved confirmation.');
+    if(fetchLink&&!input.trim()&&stay&&identified?.kind==='public') throw new Error('For a stay, use an Airbnb listing or reservation link. You can still import a saved confirmation.');
     if(fetchLink && !stay && identified?.kind==='public' && liveLink) {
       if(isTripCom(liveLink)) {
         try {
@@ -76,6 +82,12 @@ export default function TravelDetailsForm(props: Props) {
       expectedCurrency:draft.currency,
     };
     const parsed=parseTravelDetails(input,context);
+    let importedPhoto=false;
+    if(provider&&liveLink&&!photo&&!props.existing?.image_path&&(!parsed.name||parsed.name.toLowerCase()===provider.name?.toLowerCase())){
+      setProgress('Checking for an authorized photo…');
+      const licensed=await importWikipediaPhoto(wikipediaActivityRequest(liveLink));
+      if(licensed){setPhoto(licensed.file);setPhotoAttribution(licensed.attribution);importedPhoto=true;}
+    }
     const localPrice=importedPricing(input,parsed,props.kind);
     const capacity=stay?(importedStayCapacity(input)):undefined;
     const providerPrice=provider?.price!==undefined&&provider.currency?{price:provider.price.toString(),currency:provider.currency,priceBasis:provider.priceBasis??'unspecified',priceQualifier:provider.priceQualifier??'estimate'}:null;
@@ -95,23 +107,24 @@ export default function TravelDetailsForm(props: Props) {
     const importedKeys=(Object.keys(updates) as (keyof Draft)[]).filter(key=>key!=='source'&&key!=='listingUrl');
     const filled=importedKeys.map(key=>names[key]??key);
     setDraft(previous=>({...previous,...updates}));
-    setReview(importedKeys.map(key=>(names[key]??key)+' ('+(sources[key]??inputOrigin)+')'));
+    setReview([...importedKeys.map(key=>(names[key]??key)+' ('+(sources[key]??inputOrigin)+')'),...(importedPhoto?['Photo (licensed Wikimedia Commons image)']:[])]);
+    const linkCaution=identified?.kind==='invalid'||(stay&&identified?.kind==='public')?' Remove or correct the unsupported link before saving.':'';
     const caution=parsed.currencyNeedsReview?' The currency for the dollar amount follows your selected currency. Please verify it.':'';
     if(filled.length){
       const unclear=!pricing&&(parsed.price!==undefined||parsed.currency!==undefined);
-      setNotice('Prefilled '+filled.length+' field'+(filled.length===1?'':'s')+'. Review below before saving.'+caution+(unclear?' Price and currency were left unchanged because the source was ambiguous.':'')+(providerFailure?' '+providerFailure:''));
+      setNotice('Prefilled '+filled.length+' field'+(filled.length===1?'':'s')+'. Review below before saving.'+caution+(unclear?' Price and currency were left unchanged because the source was ambiguous.':'')+linkCaution+(importedPhoto?' A licensed photo is ready to save.':'')+(providerFailure?' '+providerFailure:''));
     }else if(identified?.kind==='airbnb-reservation'){
-      setNotice('Private reservation link recognized. Add copied booking text or screenshots to import the actual reservation information. The private link will not be saved.');
+      setNotice('Private reservation link recognized. Import a PDF, pasted booking text or screenshots to read the actual reservation information. The private link will not be saved.');
     }else if(identified?.kind==='airbnb-listing'){
-      setNotice('Public Airbnb listing link saved to this draft. Airbnb does not authorize automated listing extraction. Paste the page text, link preview, or upload a screenshot to fill the fields.');
+      setNotice('Public Airbnb listing link saved to this draft. Airbnb does not authorize automated listing extraction. Import a PDF, paste page text, or upload screenshots to fill the fields.');
     }else{
-      setNotice(providerFailure||'This provider does not offer a supported direct import. Paste visible page text or screenshots to fill the fields.');
+      setNotice(providerFailure||'This provider does not offer a supported direct import. Import a PDF, paste visible page text or use screenshots to fill the fields.');
     }
   }
 
   async function importDetails(){
     setNotice('');setBusy(true);setProgress('Importing details…');
-    try{await applyImport(confirmation,true);}
+    try{await applyImport(confirmation||localPdfText,!localPdfText||Boolean(confirmation),localPdfText&&!confirmation?'PDF confirmation':'copied text');}
     catch(e){setNotice(e instanceof Error?e.message:'Could not import details.');}
     finally{setBusy(false);setProgress('');}
   }
@@ -125,6 +138,28 @@ export default function TravelDetailsForm(props: Props) {
       setConfirmation(combined.slice(0,28000));
       await applyImport(combined,false,'screenshot text');
     }catch(e){setNotice(e instanceof Error?e.message:'Could not read the screenshots. Paste text instead.');}
+    finally{setBusy(false);setProgress('');}
+  }
+
+  async function importPdf(file:File){
+    setBusy(true);setNotice('');setProgress('Preparing PDF import…');
+    try {
+      const previousPdfCover=Boolean(photo&&pdfPhotos.includes(photo));
+      if(previousPdfCover)setPhoto(null);
+      setPdfPhotos([]);setLocalPdfText('');
+      const result=await readBookingPdf(file,setProgress,recognizeBookingScreenshotPages,raw=>{const classification=classifyTravelUrl(raw);return classification.kind==='airbnb-listing'?classification.url:undefined;});
+      const candidates=result.photos.map(candidate=>candidate.file);setPdfPhotos(candidates);
+      const autoPhoto=Boolean(candidates.length&&(!photo||previousPdfCover)&&!props.existing?.image_path);
+      if(autoPhoto){setPhoto(candidates[0]);setPhotoAttribution(null);}
+      setConfirmation('');setLocalPdfText(result.text);
+      await applyImport(result.text,false,result.ocrPages?'PDF confirmation (text / scanned pages)':'PDF confirmation');
+      const listing=result.listingUrl;
+      if(stay&&listing&&(!draft.listingUrl||classifyTravelUrl(draft.listingUrl).kind!=='airbnb-listing')&&identified?.kind!=='airbnb-listing'){
+        setDraft(previous=>({...previous,listingUrl:listing,source:previous.source.trim()?previous.source:listing}));
+        setReview(previous=>[...previous,'shareable listing URL (PDF)']);
+      }
+      if(result.photos.length)setNotice(previous=>previous+' '+result.photos.length+' photo'+(result.photos.length===1?'':'s')+' found in your PDF. '+(autoPhoto?'The first suitable photo is selected; you can replace it below.':'Choose a cover photo below.'));
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not read the PDF. Try screenshots or copied text.');}
     finally{setBusy(false);setProgress('');}
   }
 
@@ -148,7 +183,7 @@ export default function TravelDetailsForm(props: Props) {
         guestCapacity:numeric(draft.guests),bookedGuests:numeric(draft.bookedGuests),bedrooms:numeric(draft.bedrooms),beds:numeric(draft.beds),bathrooms:numeric(draft.bathrooms),
         totalPrice:numeric(draft.price),currency:draft.currency,imagePath,notes:draft.notes,
       });
-      else await props.onSave({ title:draft.name,sourceUrl:identified?.url,location:draft.location,price:numeric(draft.price),currency:draft.currency,priceBasis:draft.priceBasis,priceQualifier:draft.priceQualifier,duration:draft.duration,scheduledDate:draft.date,imagePath,notes:draft.notes });
+      else await props.onSave({ title:draft.name,sourceUrl:identified?.url,location:draft.location,price:numeric(draft.price),currency:draft.currency,priceBasis:draft.priceBasis,priceQualifier:draft.priceQualifier,duration:draft.duration,scheduledDate:draft.date,imagePath,photoAttribution:photo?photoAttribution:(props.existing?.photo_attribution??null),notes:draft.notes });
     }catch(e){
       if(uploaded)try{await removeTripPhoto(props.client,uploaded);}catch{/* cleanup best effort */}
       setNotice(e instanceof Error?e.message:'Could not save. Please try again.');
@@ -162,15 +197,17 @@ export default function TravelDetailsForm(props: Props) {
         <span className="travel-import-title"><Link2 size={18}/> Import details</span>
         {field('source',stay?'Airbnb listing or reservation URL (optional)':'Public experience or excursion URL (optional)','url','Paste a link…',{maxLength:2048})}
         {originalLink&&<a className="travel-source" href={originalLink} target="_blank" rel="noopener noreferrer">Open original page <ExternalLink size={14}/></a>}
-        {identified?.kind==='airbnb-reservation'&&<p className="travel-hint"><strong>Private reservation detected.</strong> Add screenshots or copy the reservation page below. The private URL is never sent, saved or shared.</p>}
-        {identified?.kind==='airbnb-listing'&&<p className="travel-hint">Airbnb listing detected. Add copied page details or a screenshot to prefill; Roam does not scrape Airbnb.</p>}
+        {identified?.kind==='airbnb-reservation'&&<><a className="travel-source" href={draft.source.trim()} target="_blank" rel="noopener noreferrer">Open your private reservation <ExternalLink size={14}/></a><p className="travel-hint"><strong>Private reservation detected.</strong> Roam cannot read your signed-in Airbnb page from this URL. Import a saved PDF, screenshots or copied details below. The private URL is never saved or shared with your crew.</p></>}
+        {identified?.kind==='airbnb-listing'&&<p className="travel-hint">Airbnb listing detected. The link opens the original listing. Import a saved PDF, copied page details or screenshots to prefill; Roam does not scrape Airbnb.</p>}
         {identified?.kind==='public'&&!stay&&isTripCom(identified.url??'')&&<p className="travel-hint">Trip.com activity detected. Select Import details to request available public product facts.</p>}
-        <div className="travel-import-divider"><span>Or import a confirmation</span></div>
+        <div className="travel-import-divider"><span>Import the page or booking confirmation</span></div>
+        <label className="travel-file travel-import-file"><FileText size={24}/><span><strong>Import a PDF</strong><small>Choose a saved listing or booking PDF under 20 MB (up to 12 pages). Text and scanned pages are read on this device.</small></span><input aria-label="Upload booking PDF" type="file" accept=".pdf,application/pdf" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void importPdf(file);}}/></label>
         <label className="travel-file travel-import-file"><Camera size={24}/><span><strong>Read screenshots</strong><small>Choose up to six booking or listing screenshots. Text recognition runs on this device, not an AI service.</small></span><input aria-label="Upload booking screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void readScreenshots(files);}}/></label>
         <label className="travel-field"><span><ClipboardPaste size={16}/> Paste copied page or confirmation text</span><textarea rows={6} value={confirmation} maxLength={28000} onChange={e=>setConfirmation(e.target.value)} onPaste={e=>{const files=Array.from(e.clipboardData.files).filter(f=>f.type.startsWith('image/'));if(files.length){e.preventDefault();void readScreenshots(files);}}} placeholder="Paste your actual booking or activity text here. No sample values are entered."/></label>
         <label className="travel-upload-text"><FileText size={15}/> Or load a plain-text confirmation (.txt)<input type="file" accept=".txt,text/plain" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>80000){setNotice('Choose a text file under 80 KB.');return;}try{const s=await f.text();setConfirmation(s.slice(0,28000));}catch{setNotice('Could not read the text file.');}}}/></label>
         {stay&&<label className="travel-field">Booking year (for dates shown without a year)<input type="number" min="2000" max="2099" value={importYear} onChange={e=>setImportYear(e.target.value)} placeholder="Enter year if not included"/></label>}
-        <button className="travel-secondary travel-import-action" type="button" disabled={busy||(!draft.source.trim()&&!confirmation.trim())} onClick={()=>void importDetails()}><Sparkles size={16}/> {busy?progress||'Working…':'Import details'}</button>
+        <button className="travel-secondary travel-import-action" type="button" disabled={busy||(!draft.source.trim()&&!confirmation.trim()&&!localPdfText)} onClick={()=>void importDetails()}><Sparkles size={16}/> {busy?progress||'Working…':'Import details'}</button>
+        {localPdfText&&<p className="travel-hint">PDF text is retained only in this open form. If you change the booking year or currency, choose Import details again.</p>}
         <div className="travel-hint">Imported fields stay editable. Check the price, year and capacity against your source; unavailable details remain blank.</div>
       </div>
       <div className="travel-review-header"><span className="roam-eyebrow">VERIFY BEFORE SAVING</span><h3>Review details</h3>{review.length>0&&<p className="travel-hint">Prefilled: {review.join(', ')}.</p>}{notice&&<p className="notice" role="status">{notice}</p>}</div>
@@ -187,7 +224,11 @@ export default function TravelDetailsForm(props: Props) {
         <div className="travel-fields-two">{field('checkIn','Check-in date','date')}{field('checkInTime','Check-in time (local)','time')}</div>
         <div className="travel-fields-two">{field('checkOut','Checkout date','date')}{field('checkOutTime','Checkout time (local)','time')}</div></>:<div className="travel-fields-two">{field('duration','Duration','text','Not provided',{maxLength:120})}{field('date','Suggested date','date')}</div>}
       <label className="travel-field">{stay?'What should the crew know?':'Description and notes'}<textarea rows={3} maxLength={2000} placeholder="Add useful details for the group…" value={draft.notes} onChange={e=>change('notes',e.target.value)}/></label>
-      <label className="travel-file"><ImagePlus size={25}/><span><strong>{photo?photo.name:props.existing?.image_path?'Replace photo (optional)':'Add a photo'}</strong><small>Upload a JPG, PNG or WebP you have permission to share. Only trip members can view it.</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>
+      <PdfPhotoPicker photos={pdfPhotos} selected={photo} disabled={busy} onChoose={file=>{setPhoto(file);setPhotoAttribution(null);}}/>
+      {photo&&pdfPhotos.includes(photo)&&<button type="button" className="travel-secondary" disabled={busy} onClick={()=>setPhoto(null)}>Remove selected PDF cover photo</button>}
+      <label className="travel-file"><ImagePlus size={25}/><span><strong>{photo?photo.name:props.existing?.image_path?'Replace photo (optional)':'Add a photo'}</strong><small>Upload a JPG, PNG or WebP you have permission to share. Only trip members can view it.</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{setPhoto(e.target.files?.[0]??null);setPhotoAttribution(null);}}/></label>
+      {!stay&&photoAttribution&&<div className="travel-hint"><strong>Photo imported from Wikimedia Commons.</strong> {photoAttribution.title} by {photoAttribution.artist} · <a href={photoAttribution.source} target="_blank" rel="noreferrer">Source</a> · <a href={photoAttribution.licenseUrl} target="_blank" rel="noreferrer">{photoAttribution.license}</a><br/><button type="button" className="travel-secondary" disabled={busy} onClick={()=>{setPhoto(null);setPhotoAttribution(null);}}>Remove imported photo</button></div>}
+      {!stay&&!photo&&props.existing?.photo_attribution&&safePhotoAttribution(props.existing.photo_attribution)&&<p className="travel-hint">Existing image attribution is retained unless you replace it.</p>}
       <button className="primary" disabled={busy}>{busy?progress||'Working…':props.existing?'Save changes':stay?'Suggest accommodation':'Submit suggestion'}</button>
     </form>
   </section>;

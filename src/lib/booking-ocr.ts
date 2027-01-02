@@ -1,7 +1,7 @@
 /** Recognize user-selected screenshots entirely in the browser.
  * Raw images and text never leave this device; worker/data come from this site's static files.
  */
-export async function recognizeBookingScreenshots(files: File[], onProgress?: (status: string) => void): Promise<string> {
+export async function recognizeBookingScreenshotPages(files: File[], onProgress?: (status: string) => void): Promise<string[]> {
   if (!files.length || files.length > 6) throw new Error('Choose one to six screenshots.');
   for (const file of files) {
     if (!['image/png','image/jpeg','image/webp'].includes(file.type)) throw new Error('Choose JPG, PNG or WebP screenshots.');
@@ -30,6 +30,10 @@ export async function recognizeBookingScreenshots(files: File[], onProgress?: (s
         texts.push(result.data.text);
       }finally{image.close();}
     }
-    return texts.join('\n\n').trim().slice(0,28000);
+    return texts;
   }finally{await worker.terminate();}
+}
+
+export async function recognizeBookingScreenshots(files: File[], onProgress?: (status: string) => void): Promise<string> {
+  return (await recognizeBookingScreenshotPages(files,onProgress)).join('\n\n').trim().slice(0,28000);
 }

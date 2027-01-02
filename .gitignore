@@ -8,3 +8,6 @@ out
 
 # Generated from pinned OCR dependencies at build time.
 /public/ocr/
+
+# Generated PDF engine assets (pinned dependency).
+/public/pdf/

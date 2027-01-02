@@ -1,10 +1,11 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { useRoamProfileName } from '@/components/ProfileNameGate';
 import { useRoamScrollReveal } from '@/lib/use-roam-scroll-reveal';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CalendarDays, Compass, LogOut, MapPin, Plus, Users, Luggage, Sparkles } from 'lucide-react';
+import { ArrowRight, CalendarDays, Compass, LogOut, MapPin, Plus, Users, Luggage, Sparkles, UserRound } from 'lucide-react';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { clearDevicePushOnSignOut } from '@/lib/push-notifications';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
@@ -53,6 +54,7 @@ function DashboardTripCard({trip,client,userId}:{trip:GroupTrip;client:SupabaseC
 
 export default function DashboardPage() {
   const router = useRouter();
+  const profileName=useRoamProfileName();
   const [user, setUser] = useState<User | null>(null);
   const [trips, setTrips] = useState<GroupTrip[]>([]);
   const [title, setTitle] = useState('');
@@ -149,7 +151,7 @@ export default function DashboardPage() {
   }
 
   const hostedTrips = trips.filter(trip => trip.owner_id === user?.id).length;
-  const name = typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim().split(/\s+/)[0] : '';
+  const name=profileName.split(/\s+/)[0];
 
   return <main className="roam-home">
     <header className="rh-topbar">
@@ -159,6 +161,7 @@ export default function DashboardPage() {
           <span>roam<span>.</span><small>YOUR GROUP TRAVEL SPACE</small></span>
         </Link>
         <div className="rh-nav-actions">
+          {user&&<Link href="/profile" className="roam-profile-link" aria-label="Edit your profile"><UserRound size={17}/><span>Profile</span></Link>}
           <a className="rh-nav-create" href="#create-trip"><Plus size={17}/> <span>New trip</span></a>
           {user && <button type="button" className="rh-signout" onClick={signOut} disabled={signingOut}><LogOut size={17}/><span>{signingOut ? 'Signing out…' : 'Sign out'}</span></button>}
         </div>

@@ -1,12 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { changeMemberRole, getTripMembers, removeTripMember } from '@/lib/trips';
+import { changeMemberRole, getTripMembers, getActivityRoster, removeTripMember } from '@/lib/trips';
+import {validProfileName} from '@/lib/profile-name-core';
 import type { TripMember } from '@/types/trips';
 
 interface Props { client: SupabaseClient; tripId: string; isOwner: boolean; }
 
 export default function TripMembers({ client, tripId, isOwner }: Props) {
+  const [names,setNames]=useState<Record<string,string>>({});
   const [members, setMembers] = useState<TripMember[]>([]);
   const [message, setMessage] = useState('');
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
@@ -16,6 +18,7 @@ export default function TripMembers({ client, tripId, isOwner }: Props) {
     getTripMembers(client, tripId).then(items => {
       if (active) setMembers(items);
     }).catch(error => { if (active) setMessage(error.message); });
+    getActivityRoster(client,tripId).then(people=>{if(active)setNames(Object.fromEntries(people.flatMap(person=>{const name=validProfileName(person.display_name);return name?[[person.user_id,name]]:[];})));}).catch(()=>{/* Member IDs remain available as a neutral fallback. */});
     return () => { active = false; };
   }, [client, tripId]);
 
@@ -45,7 +48,7 @@ export default function TripMembers({ client, tripId, isOwner }: Props) {
     <p>Only the trip owner can change roles.</p>
     {members.length === 0 && <p>No members have joined yet.</p>}
     {members.map(member => <div className="listentry" key={member.user_id}>
-      <strong>Traveler {member.user_id.slice(0, 8)}</strong>
+      <strong>{names[member.user_id]||'Traveler '+member.user_id.slice(0,8)}</strong>
       {isOwner ? <select aria-label="Member role" value={member.role} onChange={event => void changeRole(member, event.target.value as 'member' | 'co_organizer')}>
         <option value="member">Member</option>
         <option value="co_organizer">Co-organizer</option>

@@ -2,6 +2,8 @@
 import {FormEvent,useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
 import {useParams} from 'next/navigation';
+import {getOwnProfileName,saveOwnProfileName} from '@/lib/profile-name';
+import {validProfileName,profileNameError} from '@/lib/profile-name-core';
 import {getSupabaseBrowserClient} from '@/lib/supabase';
 import {getShareInviteStatus,isShareInviteToken,normalizeShareName,requestShareInvite,shareInvitePath,type GuestShareStatus} from '@/lib/share-invites';
 import '../../dashboard/dashboard.css';
@@ -12,6 +14,8 @@ export default function JoinTripPage(){
   const [state,setState]=useState<PageState>({status:'checking',approved_trip_id:null});
   const [name,setName]=useState('');
   const [accountEmail,setAccountEmail]=useState<string|null>(null);
+  const [accountId,setAccountId]=useState<string|null>(null);
+  const [profileName,setProfileName]=useState('');
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
   const valid=isShareInviteToken(token);
@@ -22,13 +26,13 @@ export default function JoinTripPage(){
     if(!client){setState({status:'error',approved_trip_id:null});return;}
     try{
       const {data,error}=await client.auth.getUser();
-      if(error||!data.user){setAccountEmail(null);setState({status:'login',approved_trip_id:null});return;}
-      setAccountEmail(data.user.email??null);
+      if(error||!data.user){setAccountEmail(null);setAccountId(null);setState({status:'login',approved_trip_id:null});return;}
+      setAccountEmail(data.user.email??null);setAccountId(data.user.id);
       const status=await getShareInviteStatus(client,token);
       setState(status);
       if(status.status==='available'){
-        const {data:profile}=await client.from('profiles').select('display_name').eq('id',data.user.id).maybeSingle();
-        if(typeof profile?.display_name==='string')setName(current=>current||profile.display_name.slice(0,80));
+        const saved=await getOwnProfileName(client,data.user.id);
+        setProfileName(saved??'');setName(current=>current||saved||'');
       }
     }catch{setState({status:'error',approved_trip_id:null});}
   },[token,valid]);
@@ -43,10 +47,11 @@ export default function JoinTripPage(){
   async function request(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     const client=getSupabaseBrowserClient();
-    if(!client||!valid||busy||state.status!=='available')return;
-    if(!normalizeShareName(name)){setMessage('Enter a display name of 1–80 characters.');return;}
+    if(!client||!valid||busy||state.status!=='available'||!accountId)return;
+    const invalid=profileNameError(name);const normalized=validProfileName(name);
+    if(invalid||!normalized||!normalizeShareName(normalized)){setMessage(invalid??'Enter a valid display name.');return;}
     setBusy(true);setMessage('');
-    try{setState(await requestShareInvite(client,token,name));}
+    try{if(normalized!==profileName){await saveOwnProfileName(client,accountId,normalized);setProfileName(normalized);}setState(await requestShareInvite(client,token,normalized));}
     catch(error){setMessage(error instanceof Error?error.message:'Could not request access.');}
     finally{setBusy(false);}
   }
@@ -65,8 +70,9 @@ export default function JoinTripPage(){
         <p>Request access and wait for your organizer to approve you. Your display name and verified email will be shown only to the trip owner.</p>
         {accountEmail&&<p className="account-email">Signed in as <strong><bdi>{accountEmail}</bdi></strong>. <Link href={loginHref} prefetch={false}>Use a different email</Link></p>}
         <form onSubmit={request}>
-          <label htmlFor="joinName">Your name for the organizer</label>
-          <input id="joinName" value={name} onChange={event=>setName(event.target.value)} maxLength={80} required autoComplete="name" placeholder="Your display name"/>
+          <label htmlFor="joinName">Confirm your display name</label>
+          <input id="joinName" value={name} onChange={event=>setName(event.target.value)} maxLength={120} required autoComplete="name" placeholder="Your display name"/>
+          <small>Any name change here also updates your Roam profile.</small>
           <button className="primary" disabled={busy} type="submit">{busy?'Requesting…':'Request access'}</button>
         </form>
       </>:state.status==='pending'?<>

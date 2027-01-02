@@ -41,6 +41,30 @@ test('normalize exact official product, starting price, supplier currency, taxon
   assert.equal(a.affiliateUrl,product.productUrl);
   assert.equal(a.coverCandidate.width,720);
 });
+test('documented Basic API cover CDN is recognized as a candidate, not downloaded',()=>{
+  // Official Basic Access Golden Path documents this media-cdn hostname.
+  // The payload remains synthetic; verify exact-product response and usage terms before enabling.
+  const url='https://media-cdn.tripadvisor.com/media/attractions-splice-spp-540x360/07/94/40/f3.jpg';
+  const a=parseViatorProduct(identity,{...product,images:[{isCover:true,variants:[{url,width:540,height:360}]}]},schedule,taxonomy);
+  assert.deepEqual(a.coverCandidate,{url,width:540,height:360});
+});
+test('missing or ambiguous covers do not substitute another photo',()=>{
+  const variants=product.images[0].variants;
+  for(const images of [undefined,[],[{isCover:false,variants}],[{isCover:true,variants},{isCover:true,variants}]]){
+    assert.equal(parseViatorProduct(identity,{...product,images},schedule,taxonomy).coverCandidate,undefined);
+  }
+});
+test('documented hostname is still constrained to the explicit media path and safe URL',()=>{
+  for(const url of [
+    'https://media-cdn.tripadvisor.com.evil.test/media/attractions-splice-spp-540x360/07/94/40/f3.jpg',
+    'https://media-cdn.tripadvisor.com@evil.test/media/attractions-splice-spp-540x360/07/94/40/f3.jpg',
+    'https://media-cdn.tripadvisor.com/other/photo.jpg',
+    'https://media-cdn.tripadvisor.com/media/attractions-splice-spp-540x360/07/94/40/f3.jpg?token=example',
+    'http://media-cdn.tripadvisor.com/media/attractions-splice-spp-540x360/07/94/40/f3.jpg',
+  ]){
+    assert.equal(parseViatorProduct(identity,{...product,images:[{isCover:true,variants:[{url,width:540,height:360}]}]},schedule,taxonomy).coverCandidate,undefined);
+  }
+});
 test('never mix another product or inactive record',()=>{
   assert.equal(parseViatorProduct(identity,{...product,productCode:'999P1'},schedule,taxonomy),null);
   assert.equal(parseViatorProduct(identity,{...product,status:'INACTIVE'},schedule,taxonomy),null);

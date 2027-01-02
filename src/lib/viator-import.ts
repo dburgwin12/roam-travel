@@ -92,7 +92,7 @@ function coverCandidate(value: unknown): ViatorImported['coverCandidate'] {
        !Number.isInteger(v.width) || !Number.isInteger(v.height) || v.width<300 || v.height<200 || v.width>3000 || v.height>3000) return [];
     try {
       const url=new URL(v.url);
-      if(url.protocol!=='https:' || url.hostname!=='hare-media-cdn.tripadvisor.com' || url.username || url.password || url.port ||
+      if(url.protocol!=='https:' || !['hare-media-cdn.tripadvisor.com','media-cdn.tripadvisor.com'].includes(url.hostname) || url.username || url.password || url.port ||
          !/^\/media\/attractions-splice-[a-z0-9-]+\/[a-z0-9/._-]+\.(?:jpg|jpeg|png)$/i.test(url.pathname) || url.search || url.hash) return [];
       return [{url:url.toString(),width:v.width,height:v.height}];
     } catch {return [];}

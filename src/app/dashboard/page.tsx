@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import InstallRoam from '@/components/InstallRoam';
 import { useRoamProfileName } from '@/components/ProfileNameGate';
 import { useRoamScrollReveal } from '@/lib/use-roam-scroll-reveal';
 import Link from 'next/link';
@@ -179,6 +180,7 @@ export default function DashboardPage() {
       </div>
 
       {loadError && <p className="rh-notice" role="alert">{loadError}</p>}
+      {user&&<InstallRoam/>}
 
       <section className={`rh-hero ${featuredCover.fallback==='cartagena'?'rh-hero-coast':'rh-hero-world'}`} style={tripCoverBackground(featuredCover.imageUrl,'hero')} aria-labelledby="rh-hero-heading">
         <div className="rh-hero-top">

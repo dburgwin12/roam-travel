@@ -1,0 +1,21 @@
+.roam-install{width:100%;min-width:0;box-sizing:border-box;margin:12px 0 17px;border:1px solid #d9e5dc;border-radius:14px;padding:12px 15px;background:#f3f8f2;color:#294e44}
+.roam-install-row{display:flex;align-items:center;gap:12px;min-width:0}
+.roam-install-icon{flex:0 0 40px;width:40px;height:40px;background:#e0eee4;border-radius:11px;display:grid;place-items:center;color:#286456}
+.roam-install-copy{flex:1;min-width:0}
+.roam-install-copy strong,.roam-install-copy small{display:block}
+.roam-install-copy strong{font-size:.94rem;font-weight:750;line-height:1.35}
+.roam-install-copy small{font-size:.8rem;color:#60776d;margin-top:2px;line-height:1.4}
+.roam-install-button{border:1px solid #adcabd;background:#fff;color:#245d50;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:10px 13px;border-radius:9px;font-weight:700;font-size:.86rem;white-space:nowrap;cursor:pointer}
+.roam-install-button:focus-visible,.roam-install-close:focus-visible{outline:2px solid #367c69;outline-offset:2px}
+.roam-install-button:disabled{opacity:.55;cursor:wait}
+.roam-install-instructions{margin-top:11px;border-top:1px solid #dbe6dd;padding-top:12px;overflow-wrap:anywhere;color:#375e52}
+.roam-install-instructions[hidden]{display:none}
+.roam-install-instructions h4{font-size:.95rem;margin:0 0 7px}
+.roam-install-instructions ol{padding-left:24px;margin:0 0 9px;display:grid;gap:6px;font-size:.85rem;line-height:1.45}
+.roam-install-instructions p,.roam-install-status{font-size:.8rem;line-height:1.4;margin:5px 0;color:#526d61}
+.roam-install-status{display:flex;gap:5px;align-items:flex-start}
+.roam-install-status svg{flex-shrink:0}
+.roam-install-close{min-height:44px;background:transparent;border:0;color:#276555;font-size:.8rem;font-weight:700;cursor:pointer;padding:7px 0}
+.roam-install-compact{margin:9px 0 0;padding:0;border:none;background:none}
+.roam-install-compact .roam-install-row{display:block}
+@media(max-width:500px){.roam-install{padding:12px;margin:11px 0}.roam-install-row{flex-wrap:wrap;gap:8px}.roam-install-icon{flex-basis:35px;height:35px;width:35px}.roam-install-copy{flex-basis:calc(100% - 45px)}.roam-install-button{width:100%;white-space:normal}.roam-install-compact{padding:0}.roam-install-compact .roam-install-button{width:auto;max-width:100%}}

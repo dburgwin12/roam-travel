@@ -7,6 +7,7 @@ import { FileText, ImagePlus, Link2, Sparkles, ExternalLink, ClipboardPaste } fr
 import { safeRestaurantMenuUrl, classifyTravelUrl, classifyAccommodationUrl, safeAccommodationListingUrl, hasHotelConfirmationEvidence, parseTravelDetails, importedPricing, importedStayCapacityDetails } from '@/lib/travel-import';
 import { activityCatalogNeedsSelection,normalizedActivityOcrLabels,cleanActivityDuration } from '@/lib/activity-catalog-guard';
 import { importPublicActivity, wikipediaActivityRequest } from '@/lib/public-activity-import';
+import { publicPageProvider } from '@/lib/public-page-provider';
 import { importWikipediaPhoto, safePhotoAttribution, type PhotoAttribution } from '@/lib/wikimedia-photo';
 import { recognizeBookingScreenshots, recognizeBookingScreenshotPages } from '@/lib/booking-ocr';
 import { readBookingPdf } from '@/lib/pdf-confirmation';
@@ -87,6 +88,13 @@ export default function TravelDetailsForm(props: Props) {
           if(response.ok && data.details && typeof data.details.name==='string') provider=data.details;
           else providerFailure=typeof data.error==='string'?data.error:'Trip.com could not provide details just now.';
         } catch {providerFailure='The public activity provider could not be reached.';}
+      } else if(publicPageProvider(liveLink)) {
+        try {
+          const response=await fetch('/api/import/public-page',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:liveLink})});
+          const data=await response.json();
+          if(response.ok&&data.details&&typeof data.details.name==='string')provider=data.details;
+          else providerFailure=typeof data.error==='string'?data.error:'The source could not provide matching public activity details.';
+        }catch{providerFailure='The public activity source could not be reached.';}
       } else {
         provider=await importPublicActivity(liveLink);
       }
@@ -228,6 +236,7 @@ export default function TravelDetailsForm(props: Props) {
         {stay&&(identified?.kind==='airbnb-listing'||identified?.kind==='hotel-listing'||identified?.kind==='website')&&<p className="travel-hint">Public property link detected. Import a saved PDF, copied page details or screenshots to prefill; Roam does not scrape booking websites.</p>}
         {stay&&identified?.kind==='invalid'&&<p className="travel-hint">This unsupported URL will not be saved. A local confirmation PDF can still be imported.</p>}
         {identified?.kind==='public'&&!stay&&isTripCom(identified.url??'')&&<p className="travel-hint">Trip.com activity detected. Select Import details to request available public product facts.</p>}
+        {identified?.kind==='public'&&!stay&&publicPageProvider(identified.url??'')&&<p className="travel-hint">Official public activity page detected. Select Import details to request available activity facts.</p>}
         <div className="travel-import-divider"><span>Import the page or booking confirmation</span></div>
         <BookingImportDropzone busy={busy} progress={progress} onPdf={importPdf} onScreenshots={readScreenshots}/>
         <label className="travel-field"><span><ClipboardPaste size={16}/> Paste copied page or confirmation text</span><textarea rows={6} value={confirmation} maxLength={28000} onChange={e=>{setConfirmation(e.target.value);setConfirmationOrigin('copied text');}} onPaste={e=>{const files=filesFromBookingTransfer(e.clipboardData);if(!includesBookingClipboardImage(files))return;e.preventDefault();if(busy){setNotice('Wait until the current import finishes.');return;}const batch=validateBookingImportFiles(files,{screenshotsOnly:true});if(batch.kind==='invalid'){setNotice(batch.error);return;}if(batch.kind==='screenshots')void readScreenshots(batch.files);}} placeholder="Paste your actual booking or activity text here. No sample values are entered."/></label>

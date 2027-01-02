@@ -36,3 +36,77 @@ test('duplicate screenshots deduped; private standalone booking codes not counte
 test('unrelated document and unsafe fake flight identifier do not become booking rows',()=>{
   assert.deepEqual(parseFlightImport('Hotel confirmation\n123 North Street\nGate TBD'),[]);
 });
+
+test('ticket-details route cards preserve separated columns and explicit next-day indicators',()=>{
+  const raw=`Subject: Turkish Airlines - Ticket Details
+Reservation code
+FAKE99
+Flight details
+London (LHR) - Istanbul (IST)
+15 March 2028 Wednesday Economy Class
+21:35 Direct flight
+04:40 Next Journey duration
+LHR IST day
+TK432 4h
+Refund / Cancellation
+Unrelated ticket fare rule 19:00
+Istanbul (IST) – London (LHR)
+22 March 2028 Wednesday
+13:05 Direct flight
+14:15 Journey duration
+IST TK433 LHR 4h
+Refund / Cancellation`;
+  assert.deepEqual(parseFlightImport(raw),[
+    {flightNumber:'TK432',airline:'Turkish Airlines',origin:'LHR',destination:'IST',departureDate:'2028-03-15',departureTime:'21:35',arrivalTime:'04:40',arrivalDate:'2028-03-16'},
+    {flightNumber:'TK433',airline:'Turkish Airlines',origin:'IST',destination:'LHR',departureDate:'2028-03-22',departureTime:'13:05',arrivalTime:'14:15',arrivalDate:'2028-03-22'}
+  ]);
+  assert.ok(!JSON.stringify(parseFlightImport(raw)).includes('FAKE99'));
+});
+test('generic two-column cards support explicit next-day offset, 12-hour clocks and side-qualified gates',()=>{
+  const raw=`Delta Air Lines
+New York (JFK) → London (LHR)
+March 10, 2028
+Departure Arrival
+8:15 PM 8:30 AM +1
+JFK DL432 LHR
+Departure Terminal: 4
+Arrival Terminal: 3
+Departure Gate: B42
+Arrival Gate: TBD`;
+  assert.deepEqual(parseFlightImport(raw),[{flightNumber:'DL432',airline:'Delta Air Lines',origin:'JFK',destination:'LHR',departureDate:'2028-03-10',departureTime:'20:15',arrivalTime:'08:30',arrivalDate:'2028-03-11',departureTerminal:'4',arrivalTerminal:'3',departureGate:'B42'}]);
+});
+test('unmarked generic arrivals remain undated and carrier is not guessed',()=>{
+  const raw=`Paris (CDG) — Frankfurt (FRA)
+4 September 2028
+Departure Arrival
+07:05 08:30
+CDG LH432 FRA`;
+  const [r]=parseFlightImport(raw);
+  assert.ok(r);assert.equal(r.flightNumber,'LH432');assert.equal(r.arrivalDate,undefined);assert.equal(r.airline,undefined);
+});
+test('independent vertical airline layouts preserve explicit dates and terminals',()=>{
+  const raw=`United Airlines UA 789
+Depart: San Francisco (SFO)
+Date: September 7, 2028
+Time: 10:25 PM
+Terminal: 3
+Arrive: Newark (EWR)
+Date: 8 September 2028
+Time: 6:45 AM
+Terminal: C
+Flight: LH 432
+Airline: Lufthansa
+Departure: Frankfurt (FRA)
+Departure date: 2028-09-09
+Departure time: 14:50
+Arrival: Madrid (MAD)
+Arrival date: 2028-09-09
+Arrival time: 17:30`;
+  const r=parseFlightImport(raw);assert.equal(r.length,2);assert.equal(r[0].flightNumber,'UA789');assert.equal(r[0].departureTime,'22:25');assert.equal(r[0].arrivalTime,'06:45');assert.equal(r[0].arrivalTerminal,'C');assert.equal(r[1].airline,'Lufthansa');
+});
+test('ambiguous table times or designators and incidental booking codes do not become dates or legs',()=>{
+  const prefix='Chicago (ORD) - Vancouver (YVR)\nAugust 7, 2028\nDeparture Arrival\n';
+  assert.equal(parseFlightImport(prefix+'08:00 10:00 11:00\nORD UA432 YVR').length,0);
+  assert.equal(parseFlightImport(prefix+'08:00 10:00\nORD UA432 AC555 YVR').length,0);
+  assert.equal(parseFlightImport(prefix+'08:00 10:00\nORD YVR\nReservation code\nUA432').length,0);
+});

@@ -127,3 +127,29 @@ test('actual PDF text layer reads two flight segments, without retaining source 
   const flights=parseFlightImport(result.text);
   assert.equal(flights.length,2);assert.equal(flights[0].departureGate,'D22');assert.equal(flights[0].arrivalGate,'A10');assert.equal(flights[0].departureTime,'09:15');assert.equal(flights[1].arrivalDate,'2027-08-06');assert.equal(flights[1].arrivalGate,undefined);
 });
+
+test('real spatial-row PDF reads multi-leg ticket-detail cards, with overnight marker and no private code',async()=>{
+  const {parseFlightImport}=await import('../src/lib/flight-import.ts');
+  const pages=[[
+    [48,748,'Turkish Airlines - Ticket Details'],[48,724,'Reservation code'],[48,704,'FAKE99'],
+    [48,672,'Flight details'],[48,648,'Rome (FCO) - Ankara (ESB)'],
+    [48,624,'17 February 2028 Thursday'],[360,624,'Economy Class'],
+    [48,580,'22:15'],[190,580,'Direct flight'],
+    [350,560,'03:00 Next'],[465,560,'Journey duration'],
+    [48,540,'FCO'],[350,540,'ESB'],[420,540,'day'],
+    [200,520,'TK876'],[465,520,'3h'],
+    [48,470,'Refund / Cancellation'],
+  ],[
+    [48,710,'Ankara (ESB) - Rome (FCO)'],[48,686,'22 February 2028 Tuesday'],
+    [48,650,'12:30'],[190,650,'Direct flight'],[350,630,'13:50'],[465,630,'Journey duration'],
+    [48,610,'ESB'],[200,610,'TK877'],[350,610,'FCO'],[465,610,'3h'],
+  ]];
+  const result=await extractBookingPdfText(pdfjs,makePdf(pages),opts);
+  const flights=parseFlightImport(result.text);
+  assert.equal(result.pageCount,2);assert.equal(result.ocrPages,0);assert.equal(result.photos.length,0);
+  assert.deepEqual(flights,[
+    {flightNumber:'TK876',airline:'Turkish Airlines',origin:'FCO',destination:'ESB',departureDate:'2028-02-17',departureTime:'22:15',arrivalTime:'03:00',arrivalDate:'2028-02-18'},
+    {flightNumber:'TK877',airline:'Turkish Airlines',origin:'ESB',destination:'FCO',departureDate:'2028-02-22',departureTime:'12:30',arrivalTime:'13:50',arrivalDate:'2028-02-22'},
+  ]);
+  assert.equal(JSON.stringify(flights).includes('FAKE99'),false);
+});

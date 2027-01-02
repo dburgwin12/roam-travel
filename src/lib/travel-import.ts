@@ -30,6 +30,7 @@ export interface TravelDetails {
   bedrooms?: number;
   bathrooms?: number;
   guests?: number;
+  guestCapacityAtLeast?: true;
   bookedGuests?: number;
   beds?: number;
   checkIn?: string;
@@ -346,53 +347,137 @@ function nativeHeading(value: string): string | undefined {
   return title;
 }
 
-function roomFact(value: string): { key: 'guests'|'bedrooms'|'bathrooms'|'beds'; number: number } | undefined {
-  const room = /^(\d{1,3}(?:[.,]\d)?)\s+(guests?|bedrooms?|beds?|baths?|bathrooms?)$/i.exec(value.trim());
-  if (!room) return undefined;
-  const unit = room[2].toLowerCase();
-  const key = unit.startsWith('guest') ? 'guests' : unit.startsWith('bedroom') ? 'bedrooms' : /^beds?$/.test(unit) ? 'beds' : 'bathrooms';
-  const number = numericFact(room[1], key);
-  return number === undefined ? undefined : { key, number };
+type RoomFactKey = 'guests'|'bedrooms'|'bathrooms'|'beds';
+type RoomFact = { key: RoomFactKey; number: number; atLeast?: true };
+type CapacityDetails = { value: number; atLeast: boolean };
+
+function capacityFact(value: string): RoomFact | undefined {
+  const match = /^(\d{1,3})\s*([+＋])?\s*(?:guests?|people|persons?|adults?)?$/i.exec(value.trim());
+  if (!match) return undefined;
+  const number = numericFact(match[1], 'guests');
+  return number === undefined ? undefined : { key:'guests',number,...(match[2]?{atLeast:true as const}:{}) };
 }
 
-/** Recognize the visible property card/header only, not the booking guest selector.
- * Search results and copy/paste can wrap bullet facts onto separate lines.
- */
-function nativeListingHeader(lines: string[]) {
-  const candidates: {name?:string;location:string;facts:Partial<Record<'guests'|'bedrooms'|'bathrooms'|'beds',number>>}[]=[];
+function roomFact(value: string): RoomFact | undefined {
+  const room = /^(\d{1,3}(?:[.,]\d)?)\s*([+＋])?\s*(guests?|bedrooms?|beds?|baths?|bathrooms?)$/i.exec(value.trim());
+  if (!room) return undefined;
+  const unit = room[3].toLowerCase();
+  const key = unit.startsWith('guest') ? 'guests' : unit.startsWith('bedroom') ? 'bedrooms' : /^beds?$/.test(unit) ? 'beds' : 'bathrooms';
+  // Only a guest occupancy label can be a lower bound. Do not reinterpret
+  // "10+ beds" or "10+ booked travelers" as an exact quantity.
+  if (room[2] && key !== 'guests') return undefined;
+  const number = numericFact(room[1], key);
+  return number === undefined ? undefined : { key, number, ...(room[2]?{atLeast:true as const}:{}) };
+}
+
+// Tesseract often reads a centered dot as a spaced hyphen (or loses the
+// separator entirely). The only loose case is an entire contiguous sequence of
+// known room-fact tokens; arbitrary prose and dates are never mined for facts.
+function roomParts(line: string): string[] {
+  return line.split(/[·•|]|\s+[-–—]\s+/).map(part=>part.trim()).filter(Boolean);
+}
+
+function roomFactsFromPart(part: string): RoomFact[] {
+  const exact=roomFact(part);
+  if(exact)return [exact];
+  const pattern=/\d{1,3}(?:[.,]\d)?\s*[+＋]?\s*(?:guests?|bedrooms?|beds?|bathrooms?|baths?)\b/gi;
+  const matches=[...part.matchAll(pattern)];
+  if(matches.length<2 || part.replace(pattern,'').trim()!=='')return [];
+  const facts=matches.map(match=>roomFact(match[0]));
+  return facts.every((fact):fact is RoomFact=>Boolean(fact))?facts:[];
+}
+
+function roomFactsFromLine(line: string): RoomFact[] {
+  return roomParts(line).flatMap(roomFactsFromPart);
+}
+
+const ROOM_KEYS:readonly RoomFactKey[]=['guests','bedrooms','beds','bathrooms'];
+function resolveRoomFacts(input: readonly RoomFact[]) {
+  const facts:Partial<Record<RoomFactKey,number>>={};
+  const conflicts=new Set<RoomFactKey>();
+  let guestCapacityAtLeast:false|true=false;
+  for(const key of ROOM_KEYS){
+    const matches=input.filter(fact=>fact.key===key);
+    const value=unique(matches.map(fact=>fact.number));
+    if(value!==undefined){
+      facts[key]=value;
+      // Same amount with/without a visible "+" can result from OCR dropping
+      // the qualifier. Prefer the lower bound rather than invent exact max.
+      if(key==='guests'&&matches.some(fact=>fact.atLeast))guestCapacityAtLeast=true;
+    }else if(matches.length)conflicts.add(key);
+  }
+  return {facts,conflicts,guestCapacityAtLeast};
+}
+
+const LISTING_HEADING=/^(?:(?:entire|private|shared)\s+)?(?:villa|home|house|apartment|condo|rental unit|cabin|cottage|room|guesthouse|hotel|townhouse|loft|bungalow|serviced apartment|guest suite)\s+in\s+(.+)$/i;
+const LISTING_BADGE=/^(?:[★☆*]\s*)?(?:new|guest favorite|superhost)$/i;
+const PROPERTY_WORD=/\b(?:casa|villa|hotel|boutique|house|home|resort|apartment|condo|suite|lodge|cabin|retreat|cottage)\b/i;
+
+type NativeListing = ReturnType<typeof resolveRoomFacts> & { name?:string; location?:string };
+/** Recognize visible property-card/header facts rather than a booking guest
+ * selector. Identical repeated/overlapping OCR headers coalesce. Conflicting
+ * readings stay blank rather than letting a later line silently win. */
+function nativeListingHeader(lines: string[]):NativeListing|undefined {
+  const candidates:{ specificName?:string; inlineHeading?:string; location:string; facts:RoomFact[] }[]=[];
+  let previousHeader=-1;
   for(let index=0;index<lines.length;index++){
     const titleLine=lines[index].replace(/^#{1,3}\s*/,'');
-    const header=/^(?:(?:entire|private|shared)\s+)?(?:villa|home|house|apartment|condo|rental unit|cabin|cottage|room|guesthouse|hotel|townhouse|loft|bungalow|serviced apartment|guest suite)\s+in\s+(.+)$/i.exec(titleLine);
+    const parts=roomParts(titleLine);
+    const header=LISTING_HEADING.exec(parts[0]??'');
     if(!header)continue;
     const location=safeText(header[1],120);
     if(!location)continue;
-    const facts:Partial<Record<'guests'|'bedrooms'|'bathrooms'|'beds',number>>={};
+    const inline=parts.slice(1).flatMap(roomFactsFromPart);
+    const facts=[...inline];
+    let skippedBadge=false;
     for(const candidate of lines.slice(index+1,index+8)){
-      const normalized=candidate.replace(/^\d{1,2}\.\s*[·•]?\s*/,'');
-      const matches=normalized.split(/[·•|]/).map(roomFact).filter((x):x is NonNullable<ReturnType<typeof roomFact>>=>Boolean(x));
-      if(!matches.length)break;
-      for(const fact of matches)facts[fact.key]=fact.number;
+      const normalized=candidate.replace(/^\d{1,2}\.\s+(?:[·•]\s*)?/,'');
+      const matches=roomFactsFromLine(normalized);
+      if(!matches.length){
+        if(!facts.length&&!skippedBadge&&LISTING_BADGE.test(candidate)){skippedBadge=true;continue;}
+        break;
+      }
+      // Stop instead of mining a mixed row containing navigation or prose.
+      const segments=roomParts(normalized);
+      if(segments.some(segment=>!roomFactsFromPart(segment).length&&!LISTING_BADGE.test(segment)))break;
+      facts.push(...matches);
     }
-    if(Object.keys(facts).length<2)continue;
-    // The actual listing headline precedes the Share/Save controls. Exclude
-    // navigation, photo and booking prompts; only accept a nearby known anchor.
-    const preceding=lines.slice(Math.max(0,index-24),index);
-    let name:string|undefined;
+    if(new Set(facts.map(fact=>fact.key)).size<2)continue;
+
+    // A property name immediately before share/save is an established native
+    // listing anchor. Do not search across an earlier unrelated listing block.
+    const preceding=lines.slice(Math.max(previousHeader+1,index-24,0),index);
+    let specificName:string|undefined;
     const share=preceding.findLastIndex(x=>/^share$/i.test(x));
-    if(share>0) {
+    if(share>0){
       const title=preceding[share-1].replace(/^#+\s*/,'');
-      if(!/^(?:share|save|photos|amenities|reviews|location|show all photos|guest favorite|add|select|check|welcome|homes|experiences)$/i.test(title))name=safeText(title,180);
+      if(!/^(?:share|save|photos|amenities|reviews|location|show all photos|guest favorite|add|select|check|welcome|homes|experiences)$/i.test(title))specificName=safeText(title,180);
     }
-    if(!name){
+    if(!specificName){
       const marked=preceding.filter(x=>/^#\s+/.test(x)).at(-1);
-      if(marked)name=safeText(marked.replace(/^#\s+/,''),180);
+      if(marked)specificName=safeText(marked.replace(/^#\s+/,''),180);
     }
-    // Screenshot/copy of only the heading may have no Share button. A simple
-    // title on the immediately previous line is still anchored to this block.
-    if(!name&&index>0){const prior=lines[index-1];if(!/^(?:photos|amenities|reviews|location|show all photos|save|share)$/i.test(prior))name=nativeHeading(prior);}
-    candidates.push({name,location,facts});
+    if(!specificName){
+      const nearby=[index>previousHeader+1?lines[index-1]:undefined,inline.length?lines[index+1]:undefined]
+        .filter((item):item is string=>Boolean(item)).map(nativeHeading)
+        .filter((item):item is string=>Boolean(item&&PROPERTY_WORD.test(item)&&!LISTING_HEADING.test(item)));
+      specificName=unique(nearby);
+    }
+    candidates.push({specificName,inlineHeading:inline.length?parts[0]:undefined,location,facts});
+    previousHeader=index;
   }
-  return candidates.length===1?candidates[0]:undefined;
+  if(!candidates.length)return undefined;
+  const normalize=(value:string)=>value.toLowerCase().replace(/[,.\s]+/g,' ').trim();
+  const names=candidates.map(item=>item.specificName).filter((item):item is string=>Boolean(item));
+  const location=[...candidates].sort((a,b)=>normalize(b.location).length-normalize(a.location).length)[0].location;
+  const compatibleLocations=candidates.every(item=>normalize(item.location)===normalize(location)||normalize(location).startsWith(normalize(item.location)+' '));
+  if(!compatibleLocations||new Set(names.map(normalize)).size>1){
+    // Multiple different properties in the same input are not safe to combine.
+    return {facts:{},conflicts:new Set(ROOM_KEYS),guestCapacityAtLeast:false};
+  }
+  const resolved=resolveRoomFacts(candidates.flatMap(item=>item.facts));
+  const name=names[0]??unique(candidates.map(item=>item.inlineHeading).filter((item):item is string=>Boolean(item)));
+  return {name,location,...resolved};
 }
 
 type ParsedPrice = NonNullable<ReturnType<typeof parsePrice>>;
@@ -403,6 +488,8 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
   const listingHeader=context.kind==='stay'?nativeListingHeader(lines):undefined;
   const strings: Partial<Record<keyof TravelDetails, string[]>> = {};
   const numberFields = { bedrooms: [] as number[], bathrooms: [] as number[], guests: [] as number[], bookedGuests: [] as number[], beds: [] as number[] };
+  const genericRoomFacts:RoomFact[]=[];
+  const labeledRoomFacts:RoomFact[]=[];
   const prices: ParsedPrice[] = [];
   const totals: ParsedPrice[] = [];
   const fromPrices: ParsedPrice[] = [];
@@ -457,8 +544,12 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
           break;
         }
         case 'bedrooms': case 'bathrooms': case 'guests': case 'bookedGuests': case 'beds': {
-          const n = numericFact(value, key);
-          if (n !== undefined) numberFields[key].push(n);
+          if(key==='guests'){
+            const fact=capacityFact(value);if(fact)labeledRoomFacts.push(fact);
+          }else{
+            const n=numericFact(value,key);
+            if(n!==undefined){numberFields[key].push(n);if(key!=='bookedGuests')labeledRoomFacts.push({key,number:n});}
+          }
           break;
         }
         case 'checkIn': case 'checkOut': {
@@ -489,13 +580,13 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
 
     // Airbnb room summaries often contain "Villa in City · ★New · 3 bedrooms ·
     // 4 beds · 2 baths". Parse exact bullet facts, not arbitrary prose.
-    const bullets = line.split(/[·•|]/).map(fact => fact.trim());
-    const facts = bullets.map(roomFact).filter((fact): fact is NonNullable<ReturnType<typeof roomFact>> => Boolean(fact));
-    for (const fact of facts) numberFields[fact.key].push(fact.number);
+    const bullets = roomParts(line);
+    const facts = bullets.flatMap(roomFactsFromPart);
+    genericRoomFacts.push(...facts);
 
     // Anchored preview heading. Prefer a nearby specific property heading over
     // the generic "Villa in City" listing type. Keep only a matching unique name.
-    if (context.kind === 'stay' && facts.length && /^(?:villa|home|house|apartment|condo|cabin|cottage|room|guesthouse|hotel|townhouse|loft|bungalow)\s+in\s+(.+)$/i.test(bullets[0])) {
+    if (context.kind === 'stay' && !listingHeader && facts.length && LISTING_HEADING.test(bullets[0]??'')) {
       const typeLocation = /\s+in\s+(.+)$/i.exec(bullets[0])?.[1];
       const location = typeLocation ? safeText(typeLocation, 120) : undefined;
       if (location) listingLocations.push(location);
@@ -548,7 +639,7 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
     if (value !== undefined) result[key] = value;
   }
   if (!strings.name?.length) {
-    const heading = listingHeader?.name ?? unique(nativeNames.length ? nativeNames : standaloneStayNames);
+    const heading = listingHeader ? listingHeader.name ?? (listingHeader.location ? unique(standaloneStayNames) : undefined) : unique(nativeNames.length ? nativeNames : standaloneStayNames);
     if (heading) result.name = heading;
   }
   if (!strings.location?.length) {
@@ -559,13 +650,20 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
     const byLength=[...nativeAddresses].sort((a,b)=>normalizeAddress(b).length-normalizeAddress(a).length);
     const longest=byLength[0];
     const fullNative=longest&&byLength.every(address=>normalizeAddress(longest)===normalizeAddress(address)||normalizeAddress(longest).startsWith(normalizeAddress(address)+' '))?longest:undefined;
-    const location = fullNative ?? (nativeAddresses.length?undefined:listingHeader?.location ?? unique(listingLocations));
+    const location = fullNative ?? (nativeAddresses.length?undefined:listingHeader?listingHeader.location:unique(listingLocations));
     if (location) result.location = location;
   }
-  for (const key of ['bedrooms', 'bathrooms', 'guests', 'bookedGuests', 'beds'] as const) {
-    const value = key !== 'bookedGuests' && listingHeader?.facts[key] !== undefined ? listingHeader.facts[key] : unique(numberFields[key]);
-    if (value !== undefined) result[key] = value;
+  const fallback=resolveRoomFacts(listingHeader?labeledRoomFacts:[...labeledRoomFacts,...genericRoomFacts]);
+  for(const key of ROOM_KEYS){
+    if(listingHeader?.conflicts.has(key))continue;
+    const headerValue=listingHeader?.facts[key];
+    const value=headerValue??fallback.facts[key];
+    if(value!==undefined){
+      result[key]=value;
+      if(key==='guests'&&(headerValue!==undefined?listingHeader?.guestCapacityAtLeast:fallback.guestCapacityAtLeast))result.guestCapacityAtLeast=true;
+    }
   }
+  const bookedGuests=unique(numberFields.bookedGuests);if(bookedGuests!==undefined)result.bookedGuests=bookedGuests;
   // Totals take precedence over prices, which take precedence over "From"
   // estimates. Conflicting amounts or currencies remain unpopulated.
   const candidates = totals.length ? totals : prices.length ? prices : fromPrices;
@@ -618,24 +716,27 @@ export function importedPricing(text: string, parsed: TravelDetails, kind: 'stay
   return { price: parsed.price.toString(), currency: parsed.currency, priceBasis };
 }
 
-/** Guest counts on receipts may mean booked travelers. Import only explicit maximum capacity. */
-export function importedStayCapacity(text: string): number | undefined {
-  const lines = text.split(/\r?\n/);
-  const header = nativeListingHeader(lines.map(x=>x.trim()).filter(Boolean));
-  if (header?.facts.guests !== undefined) return header.facts.guests;
-  for(const line of lines) {
-    const bullets=line.trim().split(/[·•|]/).map(x=>x.trim());
-    if(bullets.length>2 && /^(?:villa|home|house|apartment|condo|cabin|cottage|room|guesthouse|hotel|townhouse|loft|bungalow)\s+in\s+.+$/i.test(bullets[0])){
-      const fact=bullets.map(roomFact).find(x=>x?.key==='guests');
-      if(fact)return fact.number;
-    }
+/** Only an explicitly labeled maximum or a property-header guest fact can
+ * populate capacity. Reservation/picker counts are not occupancy evidence. */
+export function importedStayCapacityDetails(text: string): CapacityDetails|undefined {
+  const lines=text.slice(0,32_000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const header=nativeListingHeader(lines);
+  if(header?.conflicts.has('guests'))return undefined;
+  const capacity:RoomFact[]=[];
+  if(header?.facts.guests!==undefined)capacity.push({key:'guests',number:header.facts.guests,...(header.guestCapacityAtLeast?{atLeast:true}:{})});
+  for(let index=0;index<lines.length;index++){
+    if(!/^\s*(?:guest capacity|max guests|capacity)\s*(?::|[–—-]|$)/i.test(lines[index]))continue;
+    const label=identifyLabel(lines[index]);
+    const next=lines[index+1];
+    const value=label.value||(!identifyLabel(next??'').key?next:'');
+    if(value){const fact=capacityFact(value);if(fact)capacity.push(fact);}
   }
-  const capacity: string[] = [];
-  for (let index = 0; index < lines.length; index++) {
-    if (/^\s*(?:guest capacity|max guests|capacity)\s*(?::|[–—-]|$)/i.test(lines[index])) {
-      capacity.push(lines[index]);
-      if (!/[:–—-]\s*\S/.test(lines[index]) && index + 1 < lines.length) capacity.push(lines[index + 1]);
-    }
-  }
-  return parseTravelDetails(capacity.join('\n')).guests;
+  const resolved=resolveRoomFacts(capacity);
+  if(resolved.facts.guests===undefined)return undefined;
+  return {value:resolved.facts.guests,atLeast:resolved.guestCapacityAtLeast};
+}
+
+/** Legacy number-only accessor; new callers must preserve the lower-bound flag. */
+export function importedStayCapacity(text: string): number|undefined {
+  return importedStayCapacityDetails(text)?.value;
 }

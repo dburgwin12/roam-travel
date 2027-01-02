@@ -1,7 +1,8 @@
 /**
  * A single-provider, personal-use facts importer. This is NOT a generic URL
  * preview service: requests are limited to Trip.com's exact public US activity
- * product path, with at most one same-product trailing-slash normalization, no query, credentials, or cookies. Only facts
+ * product path. At most one normal, explicitly same-product slash or official
+ * www.trip.com x-default redirect is allowed, without query, credentials, or cookies. Only facts
  * and the canonical source link are returned, never photos or page prose.
  *
  * US terms: https://us.trip.com/contents/service-guideline/terms.html
@@ -12,6 +13,10 @@ import { request, type RequestOptions } from 'node:https';
 import type { LookupFunction } from 'node:net';
 
 const HOST = 'us.trip.com';
+const ALTERNATE_HOST = 'www.trip.com';
+const BARE_HOST = 'trip.com';
+type AllowedFetchHost = typeof HOST|typeof ALTERNATE_HOST;
+function isAllowedFetchHost(value:unknown):value is AllowedFetchHost{return value===HOST||value===ALTERNATE_HOST;}
 const TIMEOUT_MS = 7500;
 const MAX_BYTES = 1_500_000;
 const MAX_JSON_CHARS = 500_000;
@@ -38,6 +43,15 @@ export function canonicalTripcomUrl(raw: unknown): string | null {
   const match = /^https:\/\/us\.trip\.com\/things-to-do\/detail\/([1-9]\d{0,19})$/.exec(raw.trim());
   if (!match) return null;
   return `https://${HOST}/things-to-do/detail/${match[1]}`;
+}
+
+/** The effective response URL must be a literal, public product URL for
+ * the original requested ID, on the US or published x-default host. */
+function sameProductResponseUrl(raw:unknown,id:string):{host:AllowedFetchHost;path:string;url:string}|null{
+  if(typeof raw!=='string'||raw.length>200)return null;
+  const match=/^https:\/\/(us\.trip\.com|www\.trip\.com)(\/things-to-do\/detail\/([1-9]\d{0,19})\/?)$/.exec(raw);
+  if(!match||match[3]!==id||!isAllowedFetchHost(match[1]))return null;
+  return {host:match[1],path:match[2],url:raw};
 }
 
 function object(value: unknown): JsonObject | null {
@@ -108,14 +122,24 @@ function safeDuration(value: unknown): string | undefined {
 }
 
 /** Parse only product-specific structured metadata where the ID matches. */
-export function parseTripcomActivity(html: string, rawUrl: string): TripcomImportResult | null {
-  const sourceUrl = canonicalTripcomUrl(rawUrl);
-  if (!sourceUrl || html.length > MAX_BYTES) return null;
-  const id = sourceUrl.slice(sourceUrl.lastIndexOf('/') + 1);
+export function parseTripcomActivity(html: string, rawUrl: string, responseUrl?:string): TripcomImportResult | null {
+  const requested = canonicalTripcomUrl(rawUrl);
+  if (!requested || html.length > MAX_BYTES) return null;
+  const id = requested.slice(requested.lastIndexOf('/') + 1);
+  const response=sameProductResponseUrl(responseUrl??requested,id);
+  if(!response)return null;
+  // Metadata may canonically remove or retain the literal trailing slash.
+  // Require product, offers, and attribution on the actual response host;
+  // never relabel a different locale's currency or unrelated product.
+  const plain='https://'+response.host+'/things-to-do/detail/'+id;
+  const canonicalVariants=new Set([plain,plain+'/']);
   const nodes = decodeJsonScripts(html, /\btype\s*=\s*["']application\/ld\+json["']/i).flatMap(jsonLdNodes);
-  const product = nodes.map(object).find(node => node && typeMatches(node['@type'], 'Product') && productIdMatches(node.sku, id) && node['@id'] === sourceUrl + '#product');
-  const name = safeText(product?.name);
-  if (!product || !name) return null;
+  const products=nodes.map(object).filter(node=>node&&typeMatches(node['@type'],'Product')&&productIdMatches(node.sku,id)&&typeof node['@id']==='string'&&node['@id'].endsWith('#product')&&canonicalVariants.has(node['@id'].slice(0,-8)));
+  // Multiple competing product records are ambiguous and not importable.
+  const product=products.length===1?products[0]:null;
+  const name=safeText(product?.name);
+  if(!product||!name||typeof product['@id']!=='string')return null;
+  const sourceUrl=product['@id'].slice(0,-8);
   const details: TripcomDetails = { name };
 
   const offers = object(product.offers);
@@ -189,20 +213,34 @@ export type TripcomFailureCode =
   | 'provider_denied' | 'provider_rate_limited' | 'provider_redirect' | 'provider_http_error'
   | 'unsupported_content' | 'response_too_large' | 'metadata_missing';
 
-export type TripcomRedirectKind = 'same_product_path_variant'|'same_product_parameters'|'same_product_loop'|'provider_access_page'|'other_provider_page'|'external_destination'|'missing_or_invalid';
-/** Classify the location without returning tokens, raw headers or URLs. Only a
- * literal trailing-slash normalization of the exact product is followable. */
-export function classifyTripcomRedirect(sourceUrl:string,requestPath:string,location:unknown):{kind:TripcomRedirectKind;safePath?:string}{
+export type TripcomRedirectKind = 'same_product_path_variant'|'same_product_parameters'|'same_product_loop'|'official_alternate_product'|'official_host_unverified'|'provider_access_page'|'other_provider_page'|'external_destination'|'missing_or_invalid';
+/** Classify without returning tokens, raw URLs or headers. The published WWW
+ * x-default variant is a legitimate alternate only when Location itself is
+ * the exact same-product HTTPS path, with no credentials/query/fragment.
+ * Bare trip.com is diagnostic-only; there is no exact-product alternate
+ * evidence for it. Never follow login, challenges, tracking, or other pages. */
+export function classifyTripcomRedirect(sourceUrl:string,requestPath:string,location:unknown,requestHost:AllowedFetchHost=HOST):{kind:TripcomRedirectKind;safePath?:string;safeHost?:AllowedFetchHost}{
   const source=canonicalTripcomUrl(sourceUrl);
-  if(!source||typeof location!=='string'||location.length>2048||/[\x00-\x20\x7f\\]/.test(location))return {kind:'missing_or_invalid'};
+  if(!source||!isAllowedFetchHost(requestHost)||typeof location!=='string'||location.length>2048||/[\x00-\x20\x7f\\]/.test(location))return {kind:'missing_or_invalid'};
   try{
-    const target=new URL(location,'https://'+HOST+requestPath);
-    if(target.protocol!=='https:'||target.hostname!==HOST||target.username||target.password||target.port)return {kind:'external_destination'};
+    const target=new URL(location,'https://'+requestHost+requestPath);
+    const host=target.hostname;
+    if(target.protocol!=='https:'||(!isAllowedFetchHost(host)&&host!==BARE_HOST)||target.username||target.password||target.port)return {kind:'external_destination'};
     const canonicalPath=new URL(source).pathname;
     if(target.pathname===canonicalPath||target.pathname===canonicalPath+'/'){
-      if(target.search||target.hash)return {kind:'same_product_parameters'};
-      if(target.pathname===requestPath)return {kind:'same_product_loop'};
-      return {kind:'same_product_path_variant',safePath:target.pathname};
+      if(target.search||target.hash||/[?#]/.test(location))return {kind:'same_product_parameters'};
+      // Compare raw spelling as well as URL parser output. No dot segments,
+      // alternate ports, encoded separators, scheme-relative or normalized paths.
+      const literalAbsolute=location==='https://'+host+target.pathname;
+      const literalRelative=host===requestHost&&location===target.pathname;
+      if(!literalAbsolute&&!literalRelative)return {kind:'missing_or_invalid'};
+      if(host===BARE_HOST)return {kind:'official_host_unverified'};
+      if(host===requestHost){
+        if(target.pathname===requestPath)return {kind:'same_product_loop'};
+        return {kind:'same_product_path_variant',safePath:target.pathname};
+      }
+      if(requestHost===HOST&&host===ALTERNATE_HOST&&literalAbsolute)return {kind:'official_alternate_product',safePath:target.pathname,safeHost:ALTERNATE_HOST};
+      return {kind:'same_product_loop'};
     }
     if(/(?:^|[/_-])(?:captcha|challenge|verify|verification|security|login|signin|sign-in|auth|account|risk|waf)(?:[/_.-]|$)/i.test(target.pathname))return {kind:'provider_access_page'};
     return {kind:'other_provider_page'};
@@ -218,7 +256,7 @@ export interface TripcomFailure {
 }
 
 export type TripcomImportOutcome = { ok: true; imported: TripcomImportResult } | TripcomFailure;
-type TripcomFetchOutcome = { ok: true; html: string } | TripcomFailure;
+type TripcomFetchOutcome = { ok: true; html: string; responseUrl:string } | TripcomFailure;
 
 const NETWORK_CODES = new Set([
   'ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'ENETUNREACH', 'EHOSTUNREACH',
@@ -243,9 +281,9 @@ function networkFailure(code: 'dns_failed' | 'network_failed', error: unknown, a
 }
 
 /** Honor both lookup callback contracts used by Node net/TLS. */
-export function createPinnedTripcomLookup(pinned: string): LookupFunction {
+export function createPinnedTripcomLookup(pinned: string,host:AllowedFetchHost=HOST): LookupFunction {
   return (hostname, options, callback) => {
-    if (hostname !== HOST || !isPublicTripcomAddress(pinned)) {
+    if (!isAllowedFetchHost(host) || hostname !== host || !isPublicTripcomAddress(pinned)) {
       const error = Object.assign(new Error('Pinned provider address rejected'), { code: 'ERR_INVALID_IP_ADDRESS' });
       callback(error, options.all ? [] : '', 4);
       return;
@@ -281,89 +319,74 @@ export function classifyTripcomResponse(status: number | undefined, headers: {
 }
 
 async function fetchPublicProduct(sourceUrl: string): Promise<TripcomFetchOutcome> {
-  // Resolve once, validate all results, and pin that address throughout the
-  // HTTPS request. Hostname/TLS verification remains against the official host.
-  // Only one literal same-product slash normalization is allowed. No alternate
-  // hosts, queries, cookies, sessions, access pages or retries.
+  // One global timeout and one redirect budget. Resolve and validate all A
+  // records once per exact permitted host, and pin each request to the validated
+  // address. Hostname and certificate verification stay enabled on both hosts.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
+  const pinnedAddresses=new Map<AllowedFetchHost,string>();
+  const resolveHost=async(host:AllowedFetchHost):Promise<string|TripcomFailure>=>{
+    if(!isAllowedFetchHost(host))return failure('dns_rejected');
+    const cached=pinnedAddresses.get(host);if(cached)return cached;
     let addresses;
-    try {
-      addresses = await Promise.race([
-        lookup(HOST, { family: 4, all: true }),
-        new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
+    let abort: (()=>void)|undefined;
+    try{
+      if(controller.signal.aborted)return failure('timeout');
+      addresses=await Promise.race([
+        lookup(host,{family:4,all:true}),
+        new Promise<never>((_,reject)=>{abort=()=>reject(new Error('timeout'));controller.signal.addEventListener('abort',abort,{once:true});}),
       ]);
-    } catch (error) {
-      return networkFailure('dns_failed', error, controller.signal.aborted);
-    }
-    if (controller.signal.aborted) return failure('timeout');
-    if (!addresses.length || addresses.some(result => result.family !== 4 || !isPublicTripcomAddress(result.address))) {
-      return failure('dns_rejected');
-    }
-    const pinned = addresses[0].address;
-    const fetchPath=(path:string,allowNormalization:boolean):Promise<TripcomFetchOutcome>=>new Promise<TripcomFetchOutcome>((resolve) => {
-      // The HTTP request types omit this forwarded net connection option on
-      // some Node type versions; the runtime accepts it.
-      const connectionOptions: RequestOptions & { autoSelectFamily: boolean } = {
-        protocol: 'https:',
-        hostname: HOST,
-        servername: HOST,
-        family: 4,
-        autoSelectFamily: false,
-        port: 443,
-        path,
-        method: 'GET',
-        agent: false,
-        signal: controller.signal,
-        lookup: createPinnedTripcomLookup(pinned),
-        headers: {
-          'User-Agent': 'RoamTravelLinkImport/1.0',
-          'Accept': 'text/html',
-          'Accept-Encoding': 'identity',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
+    }catch(error){return networkFailure('dns_failed',error,controller.signal.aborted);}
+    finally{if(abort)controller.signal.removeEventListener('abort',abort);}
+    if(controller.signal.aborted)return failure('timeout');
+    if(!addresses.length||addresses.some(result=>result.family!==4||!isPublicTripcomAddress(result.address)))return failure('dns_rejected');
+    pinnedAddresses.set(host,addresses[0].address);
+    return addresses[0].address;
+  };
+  const fetchPath=async(host:AllowedFetchHost,path:string,allowNormalization:boolean):Promise<TripcomFetchOutcome>=>{
+    const id=sourceUrl.slice(sourceUrl.lastIndexOf('/')+1);
+    const requestedUrl='https://'+host+path;
+    if(!sameProductResponseUrl(requestedUrl,id))return failure('invalid_url');
+    const pinned=await resolveHost(host);if(typeof pinned!=='string')return pinned;
+    if(controller.signal.aborted)return failure('timeout');
+    return new Promise<TripcomFetchOutcome>((resolve)=>{
+      const connectionOptions:RequestOptions&{autoSelectFamily:boolean}={
+        protocol:'https:',hostname:host,servername:host,family:4,autoSelectFamily:false,port:443,
+        path,method:'GET',agent:false,signal:controller.signal,rejectUnauthorized:true,
+        lookup:createPinnedTripcomLookup(pinned,host),
+        headers:{'User-Agent':'RoamTravelLinkImport/1.0','Accept':'text/html','Accept-Encoding':'identity','Accept-Language':'en-US,en;q=0.9'},
       };
-      const req = request(connectionOptions, (res) => {
-        const rejected = classifyTripcomResponse(res.statusCode, res.headers);
-        if (rejected) {
+      const req=request(connectionOptions,res=>{
+        const rejected=classifyTripcomResponse(res.statusCode,res.headers);
+        if(rejected){
           if(rejected.code==='provider_redirect'){
-            const redirect=classifyTripcomRedirect(sourceUrl,path,res.headers.location);
-            if(allowNormalization&&redirect.safePath){
-              resolve(fetchPath(redirect.safePath,false));res.destroy();return;
+            const redirect=classifyTripcomRedirect(sourceUrl,path,res.headers.location,host);
+            // Only status codes whose ordinary semantics allow redirecting a
+            // GET, and only the classifier's literal same-product destinations.
+            if(allowNormalization&&[301,302,303,307,308].includes(res.statusCode??0)&&redirect.safePath){
+              resolve(fetchPath(redirect.safeHost??host,redirect.safePath,false));res.destroy();return;
             }
             resolve({...rejected,redirectKind:redirect.kind});
           }else resolve(rejected);
-          // Never consume a denied response or follow a challenge, sign-in,
-          // tracking/session query, different product or alternate host.
-          res.destroy();
-          return;
+          res.destroy();return;
         }
-        let total = 0;
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => {
-          total += chunk.length;
-          if (total > MAX_BYTES) {
-            resolve(failure('response_too_large'));
-            res.destroy();
-            req.destroy();
-            return;
-          }
+        let total=0;const chunks:Buffer[]=[];
+        res.on('data',(chunk:Buffer)=>{
+          total+=chunk.length;
+          if(total>MAX_BYTES){resolve(failure('response_too_large'));res.destroy();req.destroy();return;}
           chunks.push(chunk);
         });
-        res.once('end', () => resolve({ ok: true, html: Buffer.concat(chunks).toString('utf8') }));
-        res.once('error', (error) => resolve(networkFailure('network_failed', error, controller.signal.aborted)));
-        res.once('aborted', () => resolve(failure(controller.signal.aborted ? 'timeout' : 'network_failed')));
+        res.once('end',()=>resolve({ok:true,html:Buffer.concat(chunks).toString('utf8'),responseUrl:requestedUrl}));
+        res.once('error',error=>resolve(networkFailure('network_failed',error,controller.signal.aborted)));
+        res.once('aborted',()=>resolve(failure(controller.signal.aborted?'timeout':'network_failed')));
       });
-      req.once('error', (error) => resolve(networkFailure('network_failed', error, controller.signal.aborted)));
+      req.once('error',error=>resolve(networkFailure('network_failed',error,controller.signal.aborted)));
       req.end();
     });
-    return await fetchPath(new URL(sourceUrl).pathname,true);
-  } catch (error) {
-    return networkFailure('network_failed', error, controller.signal.aborted);
-  } finally {
-    clearTimeout(timer);
-  }
+  };
+  try{return await fetchPath(HOST,new URL(sourceUrl).pathname,true);}
+  catch(error){return networkFailure('network_failed',error,controller.signal.aborted);}
+  finally{clearTimeout(timer);}
 }
 
 /** Detailed outcome keeps the fallback diagnosable without private data. */
@@ -372,7 +395,7 @@ export async function importTripcomActivityDetailed(raw: string): Promise<Tripco
   if (!sourceUrl) return failure('invalid_url');
   const response = await fetchPublicProduct(sourceUrl);
   if (!response.ok) return response;
-  const imported = parseTripcomActivity(response.html, sourceUrl);
+  const imported = parseTripcomActivity(response.html, sourceUrl,response.responseUrl);
   return imported ? { ok: true, imported } : failure('metadata_missing');
 }
 

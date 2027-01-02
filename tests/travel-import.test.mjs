@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyTravelUrl, parseTravelDetails } from '../src/lib/travel-import.ts';
+import { classifyTravelUrl, parseTravelDetails, importedStayCapacityDetails } from '../src/lib/travel-import.ts';
 
 test('public Airbnb listings are canonicalized without booking or tracking parameters', () => {
   assert.deepEqual(
@@ -246,4 +246,78 @@ test('printed Trip.com activity facts use Product ID and location breadcrumb, wi
   assert.equal(priced.priceIsFrom,true);
   assert.equal(priced.duration,'4 hours');
   assert.equal(parseTravelDetails('Random recommendation\nProduct ID: 123456',{kind:'activity'}).name,undefined);
+});
+
+
+test('native room summary honors OCR hyphens, canonical bullets and lost separators',()=>{
+  for(const separator of [' - ',' · ',' • ',' — ',' ']){
+    const text='Entire villa in Sample City, Example Country\n'+['16+ guests','10 bedrooms','10 beds','11.5 baths'].join(separator);
+    const details=parseTravelDetails(text,{kind:'stay'});
+    assert.deepEqual({guests:details.guests,guestCapacityAtLeast:details.guestCapacityAtLeast,bedrooms:details.bedrooms,beds:details.beds,bathrooms:details.bathrooms},
+      {guests:16,guestCapacityAtLeast:true,bedrooms:10,beds:10,bathrooms:11.5},separator);
+    assert.deepEqual(importedStayCapacityDetails(text),{value:16,atLeast:true},separator);
+  }
+});
+
+test('wrapped room facts retain fractional bathrooms and lower-bound occupancy; picker does not overwrite',()=>{
+  const text='Entire villa in Sample City\n16+ guests\n10 bedrooms\n10 beds\n11.5 baths\nAdd dates for exact pricing\nGuests\n1 guest';
+  const details=parseTravelDetails(text,{kind:'stay'});
+  assert.equal(details.bathrooms,11.5);
+  assert.equal(details.bedrooms,10);
+  assert.equal(details.beds,10);
+  assert.equal(details.guests,16);
+  assert.equal(details.guestCapacityAtLeast,true);
+  assert.deepEqual(importedStayCapacityDetails(text),{value:16,atLeast:true});
+});
+
+test('repeated and overlapping listing OCR deduplicates; missing plus never turns lower bound into exact max',()=>{
+  const full='Entire villa in Sample City\n16+ guests - 10 bedrooms - 10 beds - 11.5 baths';
+  const repeated=full+'\nGuest favorite\nEntire villa in Sample City\n16 guests · 10 bedrooms · 10 beds';
+  const parsed=parseTravelDetails(repeated,{kind:'stay'});
+  assert.equal(parsed.bathrooms,11.5);
+  assert.equal(parsed.bedrooms,10);
+  assert.equal(parsed.beds,10);
+  assert.deepEqual(importedStayCapacityDetails(repeated),{value:16,atLeast:true});
+  assert.equal(parsed.guestCapacityAtLeast,true);
+  // An unrelated stale room-like fragment is not given priority over the
+  // specific property header.
+  const stale='3 guests · 2 bedrooms · 3 beds · 2 baths\n'+full;
+  assert.equal(parseTravelDetails(stale,{kind:'stay'}).bedrooms,10);
+});
+
+test('conflicting listing OCR facts stay blank rather than last-write-wins',()=>{
+  const a='Entire villa in Sample City\n16+ guests · 10 bedrooms · 10 beds · 11.5 baths';
+  const b='Entire villa in Sample City\n12 guests · 8 bedrooms · 10 beds · 11.5 baths';
+  const combined=a+'\n'+b;
+  const facts=parseTravelDetails(combined,{kind:'stay'});
+  assert.equal(facts.guests,undefined);
+  assert.equal(facts.guestCapacityAtLeast,undefined);
+  assert.equal(facts.bedrooms,undefined);
+  assert.equal(facts.beds,10);
+  assert.equal(facts.bathrooms,11.5);
+  assert.equal(importedStayCapacityDetails(combined),undefined);
+  const wrongProperty=a+'\nEntire apartment in Other City\n2 guests · 1 bedroom · 1 bed';
+  assert.equal(parseTravelDetails(wrongProperty,{kind:'stay'}).beds,undefined);
+  assert.equal(importedStayCapacityDetails(wrongProperty),undefined);
+});
+
+test('capacity qualifiers are explicit and reservation guest counts are not capacity',()=>{
+  assert.deepEqual(importedStayCapacityDetails('Guest capacity: 16+'),{value:16,atLeast:true});
+  assert.deepEqual(importedStayCapacityDetails('Max guests: 16'),{value:16,atLeast:false});
+  assert.equal(importedStayCapacityDetails('Reservation details\nWho’s coming\n16 guests'),undefined);
+  assert.equal(importedStayCapacityDetails('16+ guests · 10 bedrooms · 10 beds'),undefined);
+  assert.equal(importedStayCapacityDetails('Guest capacity: 16+\nGuest capacity: 12'),undefined);
+  assert.equal(importedStayCapacityDetails('Entire villa in Sample City\n16+ guests · 10 beds\nMax guests: 12'),undefined);
+});
+
+test('anchored room OCR does not disturb reservation total, private booked count or complete address',()=>{
+  const text=['Property name: Example Villa','Getting there','99 Example Avenue, Sample City',
+    'Check-in: 2027-06-11','Check-out: 2027-06-16','Who’s coming','7 guests','Total: USD 1234.56',
+    'Entire villa in Sample City','16+ guests - 10 bedrooms - 10 beds - 11.5 baths'].join('\n');
+  const parsed=parseTravelDetails(text,{kind:'stay'});
+  assert.deepEqual(parsed,{
+    name:'Example Villa', location:'99 Example Avenue, Sample City',checkIn:'2027-06-11',checkOut:'2027-06-16',
+    guests:16,guestCapacityAtLeast:true,bedrooms:10,beds:10,bathrooms:11.5,bookedGuests:7,
+    price:1234.56,currency:'USD',
+  });
 });

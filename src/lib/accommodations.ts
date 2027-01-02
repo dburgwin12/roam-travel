@@ -19,7 +19,7 @@ function accommodationFields(accommodation: NewAccommodation) {
   return {
     name: accommodation.name.trim(), listing_url: link?.url ?? null,
     address: accommodation.address || null, check_in: accommodation.checkIn || null,
-    check_out: accommodation.checkOut || null, check_in_time: accommodation.checkInTime || null, check_out_time: accommodation.checkOutTime || null, guest_capacity: accommodation.guestCapacity ?? null, booked_guests: accommodation.bookedGuests ?? null, beds: accommodation.beds ?? null,
+    check_out: accommodation.checkOut || null, check_in_time: accommodation.checkInTime || null, check_out_time: accommodation.checkOutTime || null, guest_capacity: accommodation.guestCapacity ?? null, guest_capacity_at_least: accommodation.guestCapacity != null && accommodation.guestCapacityAtLeast === true, booked_guests: accommodation.bookedGuests ?? null, beds: accommodation.beds ?? null,
     bedrooms: accommodation.bedrooms ?? null, bathrooms: accommodation.bathrooms ?? null,
     total_price: accommodation.totalPrice ?? null, price_currency: accommodation.currency || 'USD',
     image_path: accommodation.imagePath || null, notes: accommodation.notes || '',

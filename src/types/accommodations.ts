@@ -14,6 +14,7 @@ export interface TripAccommodation {
   booked_guests: number | null;
   beds: number | null;
   guest_capacity: number | null;
+  guest_capacity_at_least: boolean;
   bedrooms: number | null;
   bathrooms: number | null;
   total_price: number | null;
@@ -34,6 +35,7 @@ export interface NewAccommodation {
   bookedGuests?: number;
   beds?: number;
   guestCapacity?: number;
+  guestCapacityAtLeast?: boolean;
   bedrooms?: number;
   bathrooms?: number;
   totalPrice?: number;

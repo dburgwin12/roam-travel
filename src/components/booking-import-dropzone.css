@@ -1,0 +1,29 @@
+/* Local import target, scoped to avoid the shared travel form controls. */
+.roam-booking-drop{--rbd-teal:#245c4f;--rbd-muted:#60786b;display:flex;flex-direction:column;gap:7px;min-width:0;width:100%;position:relative}
+.roam-booking-drop .rbd-target{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;width:100%;min-height:162px;padding:18px 15px;border:2px dashed #9ebfac;border-radius:14px;background:#fbfdf9;color:var(--rbd-teal);text-align:center;font:inherit;cursor:pointer;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease;align-self:stretch;overflow-wrap:anywhere}
+.roam-booking-drop .rbd-target:not(:disabled):hover,.roam-booking-drop .rbd-target.rbd-dragging{background:#e7f2e7;border-color:#3d8d69;box-shadow:0 0 0 3px #99c6a640}
+.roam-booking-drop .rbd-target:focus-visible{outline:3px solid #a77543;outline-offset:3px}
+.roam-booking-drop .rbd-target:disabled{cursor:wait;background:#eff4ec;border-color:#c4d0c0}
+.roam-booking-drop .rbd-icon{display:grid;place-items:center;background:#e5f0e1;color:var(--rbd-teal);border-radius:14px;width:49px;height:49px;flex-shrink:0}
+.roam-booking-drop .rbd-locked .rbd-icon svg{animation:rbd-spin 1.4s linear infinite}
+.roam-booking-drop .rbd-title{font-size:15px;font-weight:800;line-height:1.3;color:#254c3f}
+.roam-booking-drop .rbd-subtitle{font-size:12px;line-height:1.35;color:var(--rbd-muted)}
+.roam-booking-drop .rbd-browse{color:#245c4f;font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.roam-booking-drop .rbd-types{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:10px;font-weight:700;color:#4f6a5b}
+.roam-booking-drop .rbd-types>span{display:flex;gap:4px;align-items:center;border:1px solid #dce6d9;background:white;padding:4px 7px;border-radius:7px}
+.roam-booking-drop .rbd-hint,.roam-booking-drop .rbd-progress{font-size:11px;line-height:1.5;margin:0;color:var(--rbd-muted);padding-inline:2px;overflow-wrap:anywhere}
+.roam-booking-drop .rbd-progress{font-weight:700;color:#376852}
+.roam-booking-drop .rbd-rejection{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:1.5;color:#794e28;padding:9px 11px;margin:0;background:#fff6e7;border:1px solid #ead8b9;border-radius:9px;overflow-wrap:anywhere}
+.roam-booking-drop .rbd-rejection svg{flex-shrink:0;margin-top:1px}
+.roam-booking-drop input[hidden]{display:none!important}
+@keyframes rbd-spin{to{transform:rotate(360deg)}}
+@media (max-width:440px){
+  .roam-booking-drop .rbd-target{min-height:149px;padding:14px 10px}
+  .roam-booking-drop .rbd-title{font-size:14px}
+  .roam-booking-drop .rbd-icon{width:42px;height:42px}
+  .roam-booking-drop .rbd-hint{font-size:11px}
+}
+@media (prefers-reduced-motion:reduce){
+  .roam-booking-drop .rbd-target{transition:none}
+  .roam-booking-drop .rbd-locked .rbd-icon svg{animation:none}
+}

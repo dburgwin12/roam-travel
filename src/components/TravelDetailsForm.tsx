@@ -1,13 +1,15 @@
 'use client';
 import { FormEvent, useState, type InputHTMLAttributes } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Camera, FileText, ImagePlus, Link2, Sparkles, ExternalLink, ClipboardPaste } from 'lucide-react';
-import { classifyTravelUrl, parseTravelDetails, importedPricing, importedStayCapacity } from '@/lib/travel-import';
+import { FileText, ImagePlus, Link2, Sparkles, ExternalLink, ClipboardPaste } from 'lucide-react';
+import { classifyTravelUrl, parseTravelDetails, importedPricing, importedStayCapacityDetails } from '@/lib/travel-import';
 import { importPublicActivity, wikipediaActivityRequest } from '@/lib/public-activity-import';
 import { importWikipediaPhoto, safePhotoAttribution, type PhotoAttribution } from '@/lib/wikimedia-photo';
 import { recognizeBookingScreenshots, recognizeBookingScreenshotPages } from '@/lib/booking-ocr';
 import { readBookingPdf } from '@/lib/pdf-confirmation';
 import PdfPhotoPicker from '@/components/PdfPhotoPicker';
+import BookingImportDropzone from '@/components/BookingImportDropzone';
+import { filesFromBookingTransfer, includesBookingClipboardImage, validateBookingImportFiles } from '@/lib/booking-import-files';
 import { uploadTripPhoto, removeTripPhoto } from '@/lib/trip-photos';
 import type { ActivitySuggestion, NewActivity, PriceBasis, PriceQualifier } from '@/types/trips';
 import type { NewAccommodation, TripAccommodation } from '@/types/accommodations';
@@ -20,18 +22,18 @@ type Props = {
 
 type Draft = {
   name: string; source: string; listingUrl: string; location: string; price: string; currency: string; priceBasis: PriceBasis; priceQualifier: PriceQualifier;
-  bedrooms: string; beds: string; bathrooms: string; guests: string; bookedGuests: string; checkIn: string; checkOut: string; checkInTime: string; checkOutTime: string;
+  bedrooms: string; beds: string; bathrooms: string; guests: string; capacityAtLeast: string; bookedGuests: string; checkIn: string; checkOut: string; checkInTime: string; checkOutTime: string;
   duration: string; date: string; notes: string;
 };
 function defaultDraft(props: Props): Draft {
-  const empty: Draft = { name:'',source:'',listingUrl:'',location:'',price:'',currency:'USD',priceBasis:'unspecified',priceQualifier:'estimate',bedrooms:'',beds:'',bathrooms:'',guests:'',bookedGuests:'',checkIn:'',checkOut:'',checkInTime:'',checkOutTime:'',duration:'',date:'',notes:'' };
+  const empty: Draft = { name:'',source:'',listingUrl:'',location:'',price:'',currency:'USD',priceBasis:'unspecified',priceQualifier:'estimate',bedrooms:'',beds:'',bathrooms:'',guests:'',capacityAtLeast:'no',bookedGuests:'',checkIn:'',checkOut:'',checkInTime:'',checkOutTime:'',duration:'',date:'',notes:'' };
   if (props.kind === 'activity' && props.existing) {
     const a=props.existing;
     return {...empty,name:a.title,source:a.source_url??'',location:a.location??'',price:a.price_amount?.toString()??'',currency:a.price_currency??'USD',priceBasis:a.price_basis??'unspecified',priceQualifier:a.price_qualifier??'estimate',duration:a.duration??'',date:a.scheduled_date??'',notes:a.notes};
   }
   if (props.kind === 'stay' && props.existing) {
     const a=props.existing;
-    return {...empty,name:a.name,source:a.listing_url??'',listingUrl:a.listing_url??'',location:a.address??'',price:a.total_price?.toString()??'',currency:a.price_currency??'USD',bedrooms:a.bedrooms?.toString()??'',beds:a.beds?.toString()??'',bathrooms:a.bathrooms?.toString()??'',guests:a.guest_capacity?.toString()??'',bookedGuests:a.booked_guests?.toString()??'',checkIn:a.check_in??'',checkOut:a.check_out??'',checkInTime:a.check_in_time?.slice(0,5)??'',checkOutTime:a.check_out_time?.slice(0,5)??'',notes:a.notes};
+    return {...empty,name:a.name,source:a.listing_url??'',listingUrl:a.listing_url??'',location:a.address??'',price:a.total_price?.toString()??'',currency:a.price_currency??'USD',bedrooms:a.bedrooms?.toString()??'',beds:a.beds?.toString()??'',bathrooms:a.bathrooms?.toString()??'',guests:a.guest_capacity?.toString()??'',capacityAtLeast:a.guest_capacity_at_least?'yes':'no',bookedGuests:a.booked_guests?.toString()??'',checkIn:a.check_in??'',checkOut:a.check_out??'',checkInTime:a.check_in_time?.slice(0,5)??'',checkOutTime:a.check_out_time?.slice(0,5)??'',notes:a.notes};
   }
   return empty;
 }
@@ -43,6 +45,7 @@ export default function TravelDetailsForm(props: Props) {
   const stay=props.kind==='stay';
   const [draft,setDraft]=useState<Draft>(()=>defaultDraft(props));
   const [confirmation,setConfirmation]=useState('');
+  const [confirmationOrigin,setConfirmationOrigin]=useState('copied text');
   const [localPdfText,setLocalPdfText]=useState('');
   const [photo,setPhoto]=useState<File|null>(null);
   const [pdfPhotos,setPdfPhotos]=useState<File[]>([]);
@@ -89,21 +92,24 @@ export default function TravelDetailsForm(props: Props) {
       if(licensed){setPhoto(licensed.file);setPhotoAttribution(licensed.attribution);importedPhoto=true;}
     }
     const localPrice=importedPricing(input,parsed,props.kind);
-    const capacity=stay?(importedStayCapacity(input)):undefined;
+    const capacity=stay?importedStayCapacityDetails(input):undefined;
+    const roomOnly=stay&&Boolean(capacity||parsed.bedrooms!=null||parsed.beds!=null||parsed.bathrooms!=null)&&!parsed.checkIn&&!parsed.checkOut&&!parsed.bookedGuests&&!localPrice;
+    const retainLocation=roomOnly&&Boolean(parsed.location)&&/\d/.test(draft.location)&&!(/\d/.test(parsed.location??''));
+    const retainName=roomOnly&&Boolean(draft.name.trim())&&/^(?:(?:entire|private|shared)\s+)?(?:villa|home|house|apartment|condo|cabin|room|hotel|rental unit)\s+in\s+/i.test(parsed.name??'');
     const providerPrice=provider?.price!==undefined&&provider.currency?{price:provider.price.toString(),currency:provider.currency,priceBasis:provider.priceBasis??'unspecified',priceQualifier:provider.priceQualifier??'estimate'}:null;
     // Text supplied by the traveler wins. An ambiguous local amount may not be paired with a provider currency.
     const pricing=localPrice?{...localPrice,priceQualifier:(parsed.priceIsFrom?'from':'estimate') as PriceQualifier}:parsed.price===undefined&&parsed.currency===undefined?providerPrice:null;
     const updates:Partial<Draft>={};
     const sources:Partial<Record<keyof Draft,string>>={};
     const put=(key:keyof Draft,value:string|number|undefined|null,origin=inputOrigin)=>{if(value!==undefined&&value!==null&&value!==''){(updates as Record<string,string>)[key]=String(value);sources[key]=origin;}};
-    put('name',parsed.name??provider?.name,parsed.name?inputOrigin:'public link');put('location',parsed.location??provider?.location,parsed.location?inputOrigin:'public link');
+    if(!retainName)put('name',parsed.name??provider?.name,parsed.name?inputOrigin:'public link');if(!retainLocation)put('location',parsed.location??provider?.location,parsed.location?inputOrigin:'public link');
     if(pricing){const keys=stay?(['price','currency'] as const):(['price','currency','priceBasis','priceQualifier'] as const);for(const key of keys){put(key,pricing[key],localPrice?inputOrigin:'public link');}}
-    if(stay){put('bedrooms',parsed.bedrooms);put('beds',parsed.beds);put('bathrooms',parsed.bathrooms);put('guests',capacity);put('bookedGuests',parsed.bookedGuests);put('checkIn',parsed.checkIn);put('checkOut',parsed.checkOut);put('checkInTime',parsed.checkInTime);put('checkOutTime',parsed.checkOutTime);}
+    if(stay){put('bedrooms',parsed.bedrooms);put('beds',parsed.beds);put('bathrooms',parsed.bathrooms);if(capacity){put('guests',capacity.value);put('capacityAtLeast',capacity.atLeast?'yes':'no');}put('bookedGuests',parsed.bookedGuests);put('checkIn',parsed.checkIn);put('checkOut',parsed.checkOut);put('checkInTime',parsed.checkInTime);put('checkOutTime',parsed.checkOutTime);}
     else{put('duration',parsed.duration??provider?.duration,parsed.duration?inputOrigin:'public link');}
     put('notes',parsed.description??provider?.description,parsed.description?inputOrigin:'public link');
     if(liveLink&&identified?.kind==='airbnb-listing') updates.listingUrl=liveLink;
     if(liveLink&&!stay) updates.source=liveLink;
-    const names:Partial<Record<keyof Draft,string>>={name:stay?'property name':'activity name',location:'location',price:'price',currency:'currency',priceBasis:'price basis',priceQualifier:'price type',bedrooms:'bedrooms',beds:'beds',bathrooms:'bathrooms',guests:'maximum capacity',bookedGuests:'booked guest count',checkIn:'check-in date',checkOut:'checkout date',checkInTime:'check-in time',checkOutTime:'checkout time',duration:'duration',notes:'notes'};
+    const names:Partial<Record<keyof Draft,string>>={name:stay?'property name':'activity name',location:'location',price:'price',currency:'currency',priceBasis:'price basis',priceQualifier:'price type',bedrooms:'bedrooms',beds:'beds',bathrooms:'bathrooms',guests:capacity?.atLeast?'listed capacity (at least)':'maximum capacity',capacityAtLeast:'capacity type',bookedGuests:'booked guest count',checkIn:'check-in date',checkOut:'checkout date',checkInTime:'check-in time',checkOutTime:'checkout time',duration:'duration',notes:'notes'};
     const importedKeys=(Object.keys(updates) as (keyof Draft)[]).filter(key=>key!=='source'&&key!=='listingUrl');
     const filled=importedKeys.map(key=>names[key]??key);
     setDraft(previous=>({...previous,...updates}));
@@ -112,7 +118,7 @@ export default function TravelDetailsForm(props: Props) {
     const caution=parsed.currencyNeedsReview?' The currency for the dollar amount follows your selected currency. Please verify it.':'';
     if(filled.length){
       const unclear=!pricing&&(parsed.price!==undefined||parsed.currency!==undefined);
-      setNotice('Prefilled '+filled.length+' field'+(filled.length===1?'':'s')+'. Review below before saving.'+caution+(unclear?' Price and currency were left unchanged because the source was ambiguous.':'')+linkCaution+(importedPhoto?' A licensed photo is ready to save.':'')+(providerFailure?' '+providerFailure:''));
+      setNotice('Prefilled '+filled.length+' field'+(filled.length===1?'':'s')+'. Review below before saving.'+caution+(unclear?' Price and currency were left unchanged because the source was ambiguous.':'')+linkCaution+(retainLocation&&parsed.location?' Existing reservation location retained.':'')+(capacity?.atLeast?' The listing says '+capacity.value+'+ guests, not an exact maximum.':'')+(importedPhoto?' A licensed photo is ready to save.':'')+(providerFailure?' '+providerFailure:''));
     }else if(identified?.kind==='airbnb-reservation'){
       setNotice('Private reservation link recognized. Import a PDF, pasted booking text or screenshots to read the actual reservation information. The private link will not be saved.');
     }else if(identified?.kind==='airbnb-listing'){
@@ -124,7 +130,7 @@ export default function TravelDetailsForm(props: Props) {
 
   async function importDetails(){
     setNotice('');setBusy(true);setProgress('Importing details…');
-    try{await applyImport(confirmation||localPdfText,!localPdfText||Boolean(confirmation),localPdfText&&!confirmation?'PDF confirmation':'copied text');}
+    try{await applyImport(confirmation||localPdfText,confirmationOrigin!=='screenshot text'&&(!localPdfText||Boolean(confirmation)),localPdfText&&!confirmation?'PDF confirmation':confirmationOrigin);}
     catch(e){setNotice(e instanceof Error?e.message:'Could not import details.');}
     finally{setBusy(false);setProgress('');}
   }
@@ -134,9 +140,10 @@ export default function TravelDetailsForm(props: Props) {
     try {
       const raw=await recognizeBookingScreenshots(files,setProgress);
       if(!raw.trim())throw new Error('No text found. Try a clearer screenshot or paste copied text.');
-      const combined=(confirmation?confirmation+'\n\n':'')+raw;
-      setConfirmation(combined.slice(0,28000));
-      await applyImport(combined,false,'screenshot text');
+      // A new batch must replace stale OCR source text; already-reviewed fields stay in the draft, and recognized facts from the new source take precedence.
+      const latest=raw.slice(0,28000);
+      setConfirmation(latest);setConfirmationOrigin('screenshot text');
+      await applyImport(latest,false,'screenshot text');
     }catch(e){setNotice(e instanceof Error?e.message:'Could not read the screenshots. Paste text instead.');}
     finally{setBusy(false);setProgress('');}
   }
@@ -151,7 +158,7 @@ export default function TravelDetailsForm(props: Props) {
       const candidates=result.photos.map(candidate=>candidate.file);setPdfPhotos(candidates);
       const autoPhoto=Boolean(candidates.length&&(!photo||previousPdfCover)&&!props.existing?.image_path);
       if(autoPhoto){setPhoto(candidates[0]);setPhotoAttribution(null);}
-      setConfirmation('');setLocalPdfText(result.text);
+      setConfirmation('');setConfirmationOrigin('copied text');setLocalPdfText(result.text);
       await applyImport(result.text,false,result.ocrPages?'PDF confirmation (text / scanned pages)':'PDF confirmation');
       const listing=result.listingUrl;
       if(stay&&listing&&(!draft.listingUrl||classifyTravelUrl(draft.listingUrl).kind!=='airbnb-listing')&&identified?.kind!=='airbnb-listing'){
@@ -180,7 +187,7 @@ export default function TravelDetailsForm(props: Props) {
       const imagePath=uploaded??props.existing?.image_path??null;
       if(props.kind==='stay') await props.onSave({
         name:draft.name,listingUrl:listing||undefined,address:draft.location,checkIn:draft.checkIn,checkOut:draft.checkOut,checkInTime:draft.checkInTime,checkOutTime:draft.checkOutTime,
-        guestCapacity:numeric(draft.guests),bookedGuests:numeric(draft.bookedGuests),bedrooms:numeric(draft.bedrooms),beds:numeric(draft.beds),bathrooms:numeric(draft.bathrooms),
+        guestCapacity:numeric(draft.guests),guestCapacityAtLeast:draft.capacityAtLeast==='yes'&&Boolean(draft.guests.trim()),bookedGuests:numeric(draft.bookedGuests),bedrooms:numeric(draft.bedrooms),beds:numeric(draft.beds),bathrooms:numeric(draft.bathrooms),
         totalPrice:numeric(draft.price),currency:draft.currency,imagePath,notes:draft.notes,
       });
       else await props.onSave({ title:draft.name,sourceUrl:identified?.url,location:draft.location,price:numeric(draft.price),currency:draft.currency,priceBasis:draft.priceBasis,priceQualifier:draft.priceQualifier,duration:draft.duration,scheduledDate:draft.date,imagePath,photoAttribution:photo?photoAttribution:(props.existing?.photo_attribution??null),notes:draft.notes });
@@ -201,13 +208,13 @@ export default function TravelDetailsForm(props: Props) {
         {identified?.kind==='airbnb-listing'&&<p className="travel-hint">Airbnb listing detected. The link opens the original listing. Import a saved PDF, copied page details or screenshots to prefill; Roam does not scrape Airbnb.</p>}
         {identified?.kind==='public'&&!stay&&isTripCom(identified.url??'')&&<p className="travel-hint">Trip.com activity detected. Select Import details to request available public product facts.</p>}
         <div className="travel-import-divider"><span>Import the page or booking confirmation</span></div>
-        <label className="travel-file travel-import-file"><FileText size={24}/><span><strong>Import a PDF</strong><small>Choose a saved listing or booking PDF under 20 MB (up to 12 pages). Text and scanned pages are read on this device.</small></span><input aria-label="Upload booking PDF" type="file" accept=".pdf,application/pdf" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void importPdf(file);}}/></label>
-        <label className="travel-file travel-import-file"><Camera size={24}/><span><strong>Read screenshots</strong><small>Choose up to six booking or listing screenshots. Text recognition runs on this device, not an AI service.</small></span><input aria-label="Upload booking screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void readScreenshots(files);}}/></label>
-        <label className="travel-field"><span><ClipboardPaste size={16}/> Paste copied page or confirmation text</span><textarea rows={6} value={confirmation} maxLength={28000} onChange={e=>setConfirmation(e.target.value)} onPaste={e=>{const files=Array.from(e.clipboardData.files).filter(f=>f.type.startsWith('image/'));if(files.length){e.preventDefault();void readScreenshots(files);}}} placeholder="Paste your actual booking or activity text here. No sample values are entered."/></label>
-        <label className="travel-upload-text"><FileText size={15}/> Or load a plain-text confirmation (.txt)<input type="file" accept=".txt,text/plain" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>80000){setNotice('Choose a text file under 80 KB.');return;}try{const s=await f.text();setConfirmation(s.slice(0,28000));}catch{setNotice('Could not read the text file.');}}}/></label>
+        <BookingImportDropzone busy={busy} progress={progress} onPdf={importPdf} onScreenshots={readScreenshots}/>
+        <label className="travel-field"><span><ClipboardPaste size={16}/> Paste copied page or confirmation text</span><textarea rows={6} value={confirmation} maxLength={28000} onChange={e=>{setConfirmation(e.target.value);setConfirmationOrigin('copied text');}} onPaste={e=>{const files=filesFromBookingTransfer(e.clipboardData);if(!includesBookingClipboardImage(files))return;e.preventDefault();if(busy){setNotice('Wait until the current import finishes.');return;}const batch=validateBookingImportFiles(files,{screenshotsOnly:true});if(batch.kind==='invalid'){setNotice(batch.error);return;}if(batch.kind==='screenshots')void readScreenshots(batch.files);}} placeholder="Paste your actual booking or activity text here. No sample values are entered."/></label>
+        <label className="travel-upload-text"><FileText size={15}/> Or load a plain-text confirmation (.txt)<input type="file" accept=".txt,text/plain" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>80000){setNotice('Choose a text file under 80 KB.');return;}try{const s=await f.text();setConfirmation(s.slice(0,28000));setConfirmationOrigin('copied text');}catch{setNotice('Could not read the text file.');}}}/></label>
         {stay&&<label className="travel-field">Booking year (for dates shown without a year)<input type="number" min="2000" max="2099" value={importYear} onChange={e=>setImportYear(e.target.value)} placeholder="Enter year if not included"/></label>}
         <button className="travel-secondary travel-import-action" type="button" disabled={busy||(!draft.source.trim()&&!confirmation.trim()&&!localPdfText)} onClick={()=>void importDetails()}><Sparkles size={16}/> {busy?progress||'Working…':'Import details'}</button>
-        {localPdfText&&<p className="travel-hint">PDF text is retained only in this open form. If you change the booking year or currency, choose Import details again.</p>}
+        {localPdfText&&!confirmation&&<p className="travel-hint">PDF text is retained only in this open form. If you change the booking year or currency, choose Import details again.</p>}
+        {confirmationOrigin==='screenshot text'&&<p className="travel-hint">This is the most recent screenshot batch. Its recognized facts update the form without mixing older text into this import.</p>}
         <div className="travel-hint">Imported fields stay editable. Check the price, year and capacity against your source; unavailable details remain blank.</div>
       </div>
       <div className="travel-review-header"><span className="roam-eyebrow">VERIFY BEFORE SAVING</span><h3>Review details</h3>{review.length>0&&<p className="travel-hint">Prefilled: {review.join(', ')}.</p>}{notice&&<p className="notice" role="status">{notice}</p>}</div>
@@ -219,7 +226,8 @@ export default function TravelDetailsForm(props: Props) {
         <label className="travel-field">Currency<input value={draft.currency} maxLength={3} pattern="[A-Z]{3}" onChange={e=>change('currency',e.target.value.toUpperCase())} placeholder="USD" required/></label>
       </div>
       {!stay&&<div className="travel-fields-two"><label className="travel-field">Price basis<select value={draft.priceBasis} onChange={e=>change('priceBasis',e.target.value)}><option value="unspecified">Not specified</option><option value="per_person">Per person</option><option value="total">Total for group</option></select></label><label className="travel-field">Price type<select value={draft.priceQualifier} onChange={e=>change('priceQualifier',e.target.value)}><option value="estimate">Estimate</option><option value="from">Starting from</option><option value="exact">Confirmed amount</option></select></label></div>}
-      {stay?<><div className="travel-fields-two">{field('bedrooms','Bedrooms','number','Not provided',{min:0,max:100,step:1})}{field('beds','Beds','number','Not provided',{min:0,max:200,step:1})}</div><div className="travel-fields-two">{field('bathrooms','Bathrooms','number','Not provided',{min:0,max:100,step:0.5})}{field('guests','Guest capacity (maximum)','number','Not provided',{min:1,max:200,step:1})}</div>
+      {stay?<><div className="travel-fields-two">{field('bedrooms','Bedrooms','number','Not provided',{min:0,max:100,step:1})}{field('beds','Beds','number','Not provided',{min:0,max:200,step:1})}</div><div className="travel-fields-two">{field('bathrooms','Bathrooms','number','Not provided',{min:0,max:100,step:0.5})}{field('guests','Guest capacity','number','Not provided',{min:1,max:200,step:1})}</div>
+        <label className="travel-field">Capacity type<select value={draft.capacityAtLeast} onChange={e=>change('capacityAtLeast',e.target.value)}><option value="no">Exact maximum</option><option value="yes">At least this many guests (e.g. 16+)</option></select>{draft.capacityAtLeast==='yes'&&draft.guests&&<small>Listing capacity: {draft.guests}+ guests (exact maximum not provided).</small>}</label>
         {field('bookedGuests','Guests on reservation','number','Not provided',{min:1,max:200,step:1})}
         <div className="travel-fields-two">{field('checkIn','Check-in date','date')}{field('checkInTime','Check-in time (local)','time')}</div>
         <div className="travel-fields-two">{field('checkOut','Checkout date','date')}{field('checkOutTime','Checkout time (local)','time')}</div></>:<div className="travel-fields-two">{field('duration','Duration','text','Not provided',{maxLength:120})}{field('date','Suggested date','date')}</div>}

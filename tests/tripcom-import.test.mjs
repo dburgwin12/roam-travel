@@ -142,3 +142,50 @@ test('redirect normalization is limited to exact product path on same HTTPS host
   assert.deepEqual(classifyTripcomRedirect(source,path,'https://us.trip.com@evil.test'+path),{kind:'external_destination'});
   assert.deepEqual(classifyTripcomRedirect(source,path,null),{kind:'missing_or_invalid'});
 });
+
+test('published WWW alternate redirect is followable only for a literal same-product HTTPS destination',async()=>{
+  const {classifyTripcomRedirect}=await import('../src/lib/tripcom-import.ts');
+  const path='/things-to-do/detail/123456';
+  const www='https://www.trip.com'+path;
+  assert.deepEqual(classifyTripcomRedirect(URL,path,www),{kind:'official_alternate_product',safeHost:'www.trip.com',safePath:path});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,www+'/'),{kind:'official_alternate_product',safeHost:'www.trip.com',safePath:path+'/'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,www+'?session=private'),{kind:'same_product_parameters'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,www+'#private'),{kind:'same_product_parameters'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://trip.com'+path),{kind:'official_host_unverified'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://www.trip.com/login?token=private'),{kind:'provider_access_page'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://www.trip.com/captcha/verify'),{kind:'provider_access_page'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://www.trip.com/things-to-do/detail/654321'),{kind:'other_provider_page'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://www.trip.com.evil.example'+path),{kind:'external_destination'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://www.trip.com@evil.example'+path),{kind:'external_destination'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://user:secret@www.trip.com'+path),{kind:'external_destination'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'//www.trip.com'+path),{kind:'missing_or_invalid'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://www.trip.com:443'+path),{kind:'missing_or_invalid'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,'https://www.trip.com/things-to-do/a/../detail/123456'),{kind:'missing_or_invalid'});
+  assert.deepEqual(classifyTripcomRedirect(URL,path,URL,'www.trip.com'),{kind:'same_product_loop'});
+  assert.equal(canonicalTripcomUrl(www),null,'Do not broaden direct user inputs');
+});
+
+test('alternate product metadata must match the effective exact host, product ID, and attribution',()=>{
+  const www='https://www.trip.com/things-to-do/detail/123456';
+  const result=parseTripcomActivity(fixture({sourceUrl:www+'/',currency:'EUR',price:44.50}),URL,www);
+  assert.deepEqual(result,{details:{name:'Sample reef tour',price:44.5,currency:'EUR',priceQualifier:'from',priceBasis:'per_person',location:'Coral Bay'},source:'Trip.com',sourceUrl:www+'/'});
+  assert.equal(parseTripcomActivity(fixture({sourceUrl:www}),URL),null);
+  assert.equal(parseTripcomActivity(fixture({sourceUrl:URL}),URL,www),null);
+  assert.equal(parseTripcomActivity(fixture({sourceUrl:www,id:999999}),URL,www),null);
+  assert.equal(parseTripcomActivity(fixture({sourceUrl:www}),URL,'https://trip.com/things-to-do/detail/123456'),null);
+  assert.equal(parseTripcomActivity(fixture({sourceUrl:www}),URL,www+'?tracking=private'),null);
+  assert.equal(parseTripcomActivity(fixture({sourceUrl:www}),URL,'https://www.trip.com/things-to-do/detail/999999'),null);
+});
+
+test('alternate HTTPS DNS lookup is pinned independently to precisely WWW host and vetted public address',()=>{
+  const lookup=createPinnedTripcomLookup('93.184.216.34','www.trip.com');
+  lookup('www.trip.com',{family:4,all:true},(error,addresses)=>{
+    assert.equal(error,null);assert.deepEqual(addresses,[{address:'93.184.216.34',family:4}]);
+  });
+  lookup('us.trip.com',{family:4},(error,address)=>{
+    assert.equal(error.code,'ERR_INVALID_IP_ADDRESS');assert.equal(address,'');
+  });
+  createPinnedTripcomLookup('169.254.169.254','www.trip.com')('www.trip.com',{all:true},(error,addresses)=>{
+    assert.equal(error.code,'ERR_INVALID_IP_ADDRESS');assert.deepEqual(addresses,[]);
+  });
+});

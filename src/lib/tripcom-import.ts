@@ -1,7 +1,7 @@
 /**
  * A single-provider, personal-use facts importer. This is NOT a generic URL
  * preview service: requests are limited to Trip.com's exact public US activity
- * product path, with no redirects, query, credentials, or cookies. Only facts
+ * product path, with at most one same-product trailing-slash normalization, no query, credentials, or cookies. Only facts
  * and the canonical source link are returned, never photos or page prose.
  *
  * US terms: https://us.trip.com/contents/service-guideline/terms.html
@@ -189,11 +189,32 @@ export type TripcomFailureCode =
   | 'provider_denied' | 'provider_rate_limited' | 'provider_redirect' | 'provider_http_error'
   | 'unsupported_content' | 'response_too_large' | 'metadata_missing';
 
+export type TripcomRedirectKind = 'same_product_path_variant'|'same_product_parameters'|'same_product_loop'|'provider_access_page'|'other_provider_page'|'external_destination'|'missing_or_invalid';
+/** Classify the location without returning tokens, raw headers or URLs. Only a
+ * literal trailing-slash normalization of the exact product is followable. */
+export function classifyTripcomRedirect(sourceUrl:string,requestPath:string,location:unknown):{kind:TripcomRedirectKind;safePath?:string}{
+  const source=canonicalTripcomUrl(sourceUrl);
+  if(!source||typeof location!=='string'||location.length>2048||/[\x00-\x20\x7f\\]/.test(location))return {kind:'missing_or_invalid'};
+  try{
+    const target=new URL(location,'https://'+HOST+requestPath);
+    if(target.protocol!=='https:'||target.hostname!==HOST||target.username||target.password||target.port)return {kind:'external_destination'};
+    const canonicalPath=new URL(source).pathname;
+    if(target.pathname===canonicalPath||target.pathname===canonicalPath+'/'){
+      if(target.search||target.hash)return {kind:'same_product_parameters'};
+      if(target.pathname===requestPath)return {kind:'same_product_loop'};
+      return {kind:'same_product_path_variant',safePath:target.pathname};
+    }
+    if(/(?:^|[/_-])(?:captcha|challenge|verify|verification|security|login|signin|sign-in|auth|account|risk|waf)(?:[/_.-]|$)/i.test(target.pathname))return {kind:'provider_access_page'};
+    return {kind:'other_provider_page'};
+  }catch{return {kind:'missing_or_invalid'};}
+}
+
 export interface TripcomFailure {
   ok: false;
   code: TripcomFailureCode;
   upstreamStatus?: number;
   networkCode?: string;
+  redirectKind?: TripcomRedirectKind;
 }
 
 export type TripcomImportOutcome = { ok: true; imported: TripcomImportResult } | TripcomFailure;
@@ -262,7 +283,8 @@ export function classifyTripcomResponse(status: number | undefined, headers: {
 async function fetchPublicProduct(sourceUrl: string): Promise<TripcomFetchOutcome> {
   // Resolve once, validate all results, and pin that address throughout the
   // HTTPS request. Hostname/TLS verification remains against the official host.
-  // No retry, alternate host, redirect, session or challenge interaction.
+  // Only one literal same-product slash normalization is allowed. No alternate
+  // hosts, queries, cookies, sessions, access pages or retries.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -280,8 +302,7 @@ async function fetchPublicProduct(sourceUrl: string): Promise<TripcomFetchOutcom
       return failure('dns_rejected');
     }
     const pinned = addresses[0].address;
-    return await new Promise<TripcomFetchOutcome>((resolve) => {
-      const path = new URL(sourceUrl).pathname;
+    const fetchPath=(path:string,allowNormalization:boolean):Promise<TripcomFetchOutcome>=>new Promise<TripcomFetchOutcome>((resolve) => {
       // The HTTP request types omit this forwarded net connection option on
       // some Node type versions; the runtime accepts it.
       const connectionOptions: RequestOptions & { autoSelectFamily: boolean } = {
@@ -306,9 +327,15 @@ async function fetchPublicProduct(sourceUrl: string): Promise<TripcomFetchOutcom
       const req = request(connectionOptions, (res) => {
         const rejected = classifyTripcomResponse(res.statusCode, res.headers);
         if (rejected) {
-          // Do not consume or inspect a denied response, follow a redirect,
-          // change request identity, or retry a failed provider request.
-          resolve(rejected);
+          if(rejected.code==='provider_redirect'){
+            const redirect=classifyTripcomRedirect(sourceUrl,path,res.headers.location);
+            if(allowNormalization&&redirect.safePath){
+              resolve(fetchPath(redirect.safePath,false));res.destroy();return;
+            }
+            resolve({...rejected,redirectKind:redirect.kind});
+          }else resolve(rejected);
+          // Never consume a denied response or follow a challenge, sign-in,
+          // tracking/session query, different product or alternate host.
           res.destroy();
           return;
         }
@@ -331,6 +358,7 @@ async function fetchPublicProduct(sourceUrl: string): Promise<TripcomFetchOutcom
       req.once('error', (error) => resolve(networkFailure('network_failed', error, controller.signal.aborted)));
       req.end();
     });
+    return await fetchPath(new URL(sourceUrl).pathname,true);
   } catch (error) {
     return networkFailure('network_failed', error, controller.signal.aborted);
   } finally {

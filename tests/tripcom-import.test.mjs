@@ -128,3 +128,17 @@ test('bounded provider diagnostics distinguish denial, redirect, format and size
 test('invalid import yields only a safe diagnostic reason, with no private input', async () => {
   assert.deepEqual(await importTripcomActivityDetailed(URL + '?token=private'), { ok: false, code: 'invalid_url' });
 });
+
+test('redirect normalization is limited to exact product path on same HTTPS host', async ()=>{
+  const {classifyTripcomRedirect}=await import('../src/lib/tripcom-import.ts');
+  const source='https://us.trip.com/things-to-do/detail/12345';
+  const path='/things-to-do/detail/12345';
+  assert.deepEqual(classifyTripcomRedirect(source,path,path+'/'),{kind:'same_product_path_variant',safePath:path+'/'});
+  assert.deepEqual(classifyTripcomRedirect(source,path,path),{kind:'same_product_loop'});
+  assert.deepEqual(classifyTripcomRedirect(source,path,path+'?session=private'),{kind:'same_product_parameters'});
+  assert.deepEqual(classifyTripcomRedirect(source,path,'/captcha/verify'),{kind:'provider_access_page'});
+  assert.deepEqual(classifyTripcomRedirect(source,path,'/things-to-do/detail/54321'),{kind:'other_provider_page'});
+  assert.deepEqual(classifyTripcomRedirect(source,path,'https://evil.test'+path),{kind:'external_destination'});
+  assert.deepEqual(classifyTripcomRedirect(source,path,'https://us.trip.com@evil.test'+path),{kind:'external_destination'});
+  assert.deepEqual(classifyTripcomRedirect(source,path,null),{kind:'missing_or_invalid'});
+});

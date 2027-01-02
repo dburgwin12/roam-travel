@@ -76,17 +76,19 @@ function providerFallback(outcome: TripcomFailure) {
     network_failed: 'Roam could not connect to Trip.com.',
     provider_denied: 'Trip.com refused the public details request.',
     provider_rate_limited: 'Trip.com temporarily limited requests.',
-    provider_redirect: 'Trip.com redirected the request; Roam does not follow those redirects.',
+    provider_redirect: 'Trip.com redirected this link instead of returning activity details.',
     provider_http_error: 'Trip.com returned an unsuccessful response.',
     unsupported_content: 'Trip.com returned an unsupported response format.',
     response_too_large: 'The Trip.com page exceeded the import size limit.',
     metadata_missing: 'Trip.com did not provide supported structured product details.',
   };
   const statusText = outcome.upstreamStatus ? ` (HTTP ${outcome.upstreamStatus})` : '';
+  const redirectExplanation=outcome.redirectKind==='provider_access_page'?' The provider directed the request to an access or verification page.':outcome.redirectKind==='external_destination'?' The provider redirected outside its supported US activity host.':outcome.redirectKind==='same_product_parameters'?' The provider redirected to a URL with additional parameters that Roam cannot safely import.':outcome.redirectKind==='other_provider_page'?' The provider redirected to a different page, not this activity.':outcome.code==='provider_redirect'?' The redirect was not a supported canonical product URL.':'';
   return NextResponse.json({
-    error: `${reasons[outcome.code]}${statusText} Paste the visible activity details or enter them manually.`,
+    error: `${reasons[outcome.code]}${statusText}${redirectExplanation} Print the original activity page to PDF and import it, paste its visible details, or enter them manually.`,
     code: outcome.code,
     ...(outcome.upstreamStatus !== undefined ? { upstreamStatus: outcome.upstreamStatus } : {}),
     ...(outcome.networkCode ? { networkCode: outcome.networkCode } : {}),
+    ...(outcome.redirectKind ? { redirectKind: outcome.redirectKind } : {}),
   }, { status: 422, headers: RESPONSE_HEADERS });
 }

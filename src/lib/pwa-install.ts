@@ -25,9 +25,19 @@ export function manualInstallInstructions(device:DeviceInfo):{title:string;steps
   if(device.platform==='ios')return {
     title:'Add Roam to your Home Screen',
     steps:device.browser==='safari'
-      ? ['Open Roam in Safari. Tap Share (or Page Menu, then Share).','Choose Add to Home Screen. If hidden, use Edit Actions or View More.','Turn on Open as Web App if offered, then tap Add. Launch Roam from the new icon.']
-      : ['Open the browser’s Share menu and choose Add to Home Screen if available.','If you do not see that option, open Roam in Safari and tap Share → Add to Home Screen.','Turn on Open as Web App if offered, tap Add, then launch from the icon.'],
-    note:'Phone announcements on iPhone and iPad require a Home Screen web app on iOS/iPadOS 16.4 or newer. Enable alerts in the app’s Chat tab afterward.',
+      ? [
+        'In Safari, tap the Page Menu icon (the small icon with lines or a puzzle-piece to the left of the address bar), then tap Share. If the Share icon is already visible in your toolbar, tap it directly.',
+        'In the Share sheet, tap View More, then Add to Home Screen. If Add to Home Screen is already visible, tap it directly. If it is still missing, look for Edit Actions.',
+        'Turn on Open as Web App if offered, then tap Add. Open Roam from its new Home Screen icon.',
+        'Inside Roam, open your trip, tap Chat, and choose Enable phone alerts.',
+      ]
+      : [
+        'Open your browser’s Share menu and choose Add to Home Screen if available.',
+        'If that option is missing, open Roam in Safari: tap the Page Menu icon to the left of the address bar, then Share → View More → Add to Home Screen. If Share or Add to Home Screen is already visible, use it directly.',
+        'Turn on Open as Web App if offered, then tap Add. Open Roam from its new Home Screen icon.',
+        'Inside Roam, open your trip, tap Chat, and choose Enable phone alerts.',
+      ],
+    note:'Phone announcements on iPhone and iPad require a Home Screen web app on iOS/iPadOS 16.4 or newer. These installation steps must be done in your browser; Roam cannot open the native iPhone install prompt for you.',
   };
   if(device.platform==='android')return {
     title:'Add Roam to your Android Home Screen',

@@ -21,6 +21,28 @@ test('iPhone and desktop-mode iPad recognized; needs Home Screen before push',()
   const chromeIos=deviceInfo({userAgent:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/124 Mobile/15E148 Safari/604.1'});
   assert.equal(chromeIos.browser,'chrome');assert.match(manualInstallInstructions(chromeIos).steps.join(' '),/Safari/);
 });
+test('iOS Safari prioritizes the compact Page Menu sequence and supports expanded layouts',()=>{
+  const {steps,note}=manualInstallInstructions(iphone);
+  assert.ok(steps[0].indexOf('Page Menu')<steps[0].indexOf('then tap Share'));
+  assert.match(steps[0],/left of the address bar/);
+  assert.match(steps[0],/Share icon is already visible/);
+  assert.ok(steps[1].indexOf('View More')<steps[1].indexOf('Add to Home Screen'));
+  assert.match(steps[1],/already visible, tap it directly/);
+  assert.match(steps[1],/Edit Actions/);
+  assert.match(steps[2],/Open as Web App.*tap Add.*Home Screen icon/);
+  assert.match(steps[3],/Chat.*Enable phone alerts/);
+  assert.match(note,/cannot open the native iPhone install prompt/);
+});
+test('third-party iOS browsers offer their Share menu and exact Safari fallback',()=>{
+  for(const browser of ['chrome','edge','firefox','other']){
+    const {steps}=manualInstallInstructions({platform:'ios',browser});
+    assert.match(steps[0],/Share menu.*Add to Home Screen/);
+    assert.match(steps[1],/Safari: tap the Page Menu icon.*Share → View More → Add to Home Screen/);
+    assert.match(steps[1],/already visible, use it directly/);
+    assert.match(steps[2],/Open as Web App.*tap Add.*Home Screen icon/);
+    assert.match(steps[3],/Chat.*Enable phone alerts/);
+  }
+});
 test('Android Chrome and Edge do not require install to opt in to supported push',()=>{
   assert.deepEqual(android,{platform:'android',browser:'chrome'});assert.deepEqual(edge,{platform:'android',browser:'edge'});
   for(const device of [android,edge]){

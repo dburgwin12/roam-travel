@@ -1,4 +1,5 @@
 import type { PhotoAttribution } from '@/lib/wikimedia-photo';
+import type { CoverAttribution, CoverMode } from '@/lib/destination-cover-core';
 /** Roles are assigned by the trip owner, never by the traveler. */
 export type TripRole = 'owner' | 'co_organizer' | 'member';
 
@@ -17,6 +18,10 @@ export interface GroupTrip {
   destination: string;
   start_date: string | null;
   end_date: string | null;
+  cover_image_path?: string | null;
+  cover_photo_attribution?: CoverAttribution | null;
+  cover_mode?: CoverMode | null;
+  cover_destination?: string | null;
 }
 
 export interface TripMember {

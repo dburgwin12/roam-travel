@@ -3,6 +3,8 @@ export function safeAuthDestination(value: string | null): string {
   if (value && /^\/invite\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
     return value;
   }
+  // The opaque one-time share capability is the only other allowed destination.
+  if(value && /^\/join\/[0-9a-f]{64}$/.test(value)) return value;
   return '/dashboard';
 }
 

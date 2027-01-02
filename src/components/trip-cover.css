@@ -1,0 +1,14 @@
+.roam-cover-credit{font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.roam-cover-credit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.roam-cover-settings{margin-top:20px;display:flex;flex-direction:column;gap:13px;min-width:0}
+.roam-cover-settings .rcv-preview{position:relative;min-height:180px;border-radius:13px;background:linear-gradient(135deg,#1a5147,#438577 70%,#cfb580);color:#fff;padding:17px;display:flex;align-items:flex-end;overflow:hidden}
+.roam-cover-settings .rcv-preview.rcv-cartagena{background:linear-gradient(105deg,#123b34a8,#20594e30),url('/images/cartagena-street.jpg') center 54%/cover}
+.roam-cover-settings .rcv-preview strong{display:inline-flex;align-items:center;gap:6px;font-size:14px;max-width:100%;overflow-wrap:anywhere}
+.roam-cover-settings .rcv-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.roam-cover-settings .rcv-actions button{min-height:44px;display:inline-flex;align-items:center;gap:6px;border:1px solid #d8e4d9;border-radius:9px;background:white;color:#2e6854;padding:9px 12px;font:inherit;font-size:12px;cursor:pointer;font-weight:700}
+.roam-cover-settings .rcv-actions button:hover:not(:disabled){background:#edf4eb}
+.roam-cover-settings .rcv-actions button:disabled{opacity:.6;cursor:not-allowed}
+.roam-cover-settings .rcv-actions button.rcv-primary{background:#245c4a;border-color:#245c4a;color:white}
+.roam-cover-settings .rcv-note{font-size:12px!important;line-height:1.5;margin:0}
+.roam-cover-settings .rcv-status{border-radius:9px;background:#f0f5ed;padding:10px 12px;color:#365f4d!important;font-size:12px!important;margin:0}
+.roam-cover-settings .rcv-credit{color:#546d60;font-size:11px}

@@ -3,6 +3,7 @@ import { FormEvent, useState, type InputHTMLAttributes } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { FileText, ImagePlus, Link2, Sparkles, ExternalLink, ClipboardPaste } from 'lucide-react';
 import { classifyTravelUrl, parseTravelDetails, importedPricing, importedStayCapacityDetails } from '@/lib/travel-import';
+import { activityCatalogNeedsSelection,normalizedActivityOcrLabels,cleanActivityDuration } from '@/lib/activity-catalog-guard';
 import { importPublicActivity, wikipediaActivityRequest } from '@/lib/public-activity-import';
 import { importWikipediaPhoto, safePhotoAttribution, type PhotoAttribution } from '@/lib/wikimedia-photo';
 import { recognizeBookingScreenshots, recognizeBookingScreenshotPages } from '@/lib/booking-ocr';
@@ -62,6 +63,7 @@ export default function TravelDetailsForm(props: Props) {
   const originalLink=identified?.kind==='airbnb-reservation'?undefined:identified?.url;
 
   async function applyImport(input:string, fetchLink:boolean, inputOrigin='copied text') {
+    if(!stay&&input.trim()){input=normalizedActivityOcrLabels(input);if(activityCatalogNeedsSelection(input).needsSelection){setNotice('This source appears to list multiple excursions or a price table. Import one activity page or paste the details for only one experience. Your current draft is unchanged.');return;}}
     const liveLink=identified?.url;
     let provider:ProviderDetails|null=null;
     let providerFailure='';
@@ -105,7 +107,7 @@ export default function TravelDetailsForm(props: Props) {
     if(!retainName)put('name',parsed.name??provider?.name,parsed.name?inputOrigin:'public link');if(!retainLocation)put('location',parsed.location??provider?.location,parsed.location?inputOrigin:'public link');
     if(pricing){const keys=stay?(['price','currency'] as const):(['price','currency','priceBasis','priceQualifier'] as const);for(const key of keys){put(key,pricing[key],localPrice?inputOrigin:'public link');}}
     if(stay){put('bedrooms',parsed.bedrooms);put('beds',parsed.beds);put('bathrooms',parsed.bathrooms);if(capacity){put('guests',capacity.value);put('capacityAtLeast',capacity.atLeast?'yes':'no');}put('bookedGuests',parsed.bookedGuests);put('checkIn',parsed.checkIn);put('checkOut',parsed.checkOut);put('checkInTime',parsed.checkInTime);put('checkOutTime',parsed.checkOutTime);}
-    else{put('duration',parsed.duration??provider?.duration,parsed.duration?inputOrigin:'public link');}
+    else{const cleanDuration=cleanActivityDuration(parsed.duration);put('duration',cleanDuration??provider?.duration,cleanDuration?inputOrigin:'public link');}
     put('notes',parsed.description??provider?.description,parsed.description?inputOrigin:'public link');
     if(liveLink&&identified?.kind==='airbnb-listing') updates.listingUrl=liveLink;
     if(liveLink&&!stay) updates.source=liveLink;
@@ -119,6 +121,8 @@ export default function TravelDetailsForm(props: Props) {
     if(filled.length){
       const unclear=!pricing&&(parsed.price!==undefined||parsed.currency!==undefined);
       setNotice('Prefilled '+filled.length+' field'+(filled.length===1?'':'s')+'. Review below before saving.'+caution+(unclear?' Price and currency were left unchanged because the source was ambiguous.':'')+linkCaution+(retainLocation&&parsed.location?' Existing reservation location retained.':'')+(capacity?.atLeast?' The listing says '+capacity.value+'+ guests, not an exact maximum.':'')+(importedPhoto?' A licensed photo is ready to save.':'')+(providerFailure?' '+providerFailure:''));
+    }else if(!fetchLink&&input.trim()){
+      setNotice('No supported detail fields were recognized in this '+(inputOrigin.startsWith('PDF')?'PDF':'image text')+'. You can still choose a detected photo and enter the details manually.');
     }else if(identified?.kind==='airbnb-reservation'){
       setNotice('Private reservation link recognized. Import a PDF, pasted booking text or screenshots to read the actual reservation information. The private link will not be saved.');
     }else if(identified?.kind==='airbnb-listing'){
@@ -152,9 +156,10 @@ export default function TravelDetailsForm(props: Props) {
     setBusy(true);setNotice('');setProgress('Preparing PDF import…');
     try {
       const previousPdfCover=Boolean(photo&&pdfPhotos.includes(photo));
+      const result=await readBookingPdf(file,setProgress,recognizeBookingScreenshotPages,raw=>{const classification=classifyTravelUrl(raw);if(stay)return classification.kind==='airbnb-listing'?classification.url:undefined;const candidate=classification.kind==='public'?classification.url:undefined;return candidate&&/^https:\/\/(?:us|www)\.trip\.com\/things-to-do\/detail\/\d{1,20}\/?$/i.test(candidate)?candidate:undefined;});
+      if(!stay&&activityCatalogNeedsSelection(normalizedActivityOcrLabels(result.text)).needsSelection){setNotice('This PDF appears to contain multiple excursions or a price table. Save just one activity page as a PDF, or paste the details for one experience. No catalog photo or detail was automatically selected.');return;}
       if(previousPdfCover)setPhoto(null);
       setPdfPhotos([]);setLocalPdfText('');
-      const result=await readBookingPdf(file,setProgress,recognizeBookingScreenshotPages,raw=>{const classification=classifyTravelUrl(raw);return classification.kind==='airbnb-listing'?classification.url:undefined;});
       const candidates=result.photos.map(candidate=>candidate.file);setPdfPhotos(candidates);
       const autoPhoto=Boolean(candidates.length&&(!photo||previousPdfCover)&&!props.existing?.image_path);
       if(autoPhoto){setPhoto(candidates[0]);setPhotoAttribution(null);}
@@ -165,6 +170,7 @@ export default function TravelDetailsForm(props: Props) {
         setDraft(previous=>({...previous,listingUrl:listing,source:previous.source.trim()?previous.source:listing}));
         setReview(previous=>[...previous,'shareable listing URL (PDF)']);
       }
+      if(!stay&&listing&&!draft.source.trim()){setDraft(previous=>({...previous,source:listing}));setReview(previous=>[...previous,'public activity URL (PDF)']);}
       if(result.photos.length)setNotice(previous=>previous+' '+result.photos.length+' photo'+(result.photos.length===1?'':'s')+' found in your PDF. '+(autoPhoto?'The first suitable photo is selected; you can replace it below.':'Choose a cover photo below.'));
     }catch(e){setNotice(e instanceof Error?e.message:'Could not read the PDF. Try screenshots or copied text.');}
     finally{setBusy(false);setProgress('');}

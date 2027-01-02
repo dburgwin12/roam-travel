@@ -1,0 +1,12 @@
+.roam-destination-field{display:flex;flex-direction:column;gap:6px;min-width:0;position:relative}
+.roam-destination-field .rdf-input-wrap{position:relative;min-width:0}
+.roam-destination-field .rdf-input-wrap>input{padding-right:38px!important;min-width:0;width:100%;box-sizing:border-box}
+.roam-destination-field .rdf-search-icon{position:absolute;top:15px;right:12px;color:#6e8979;pointer-events:none}
+.roam-destination-field .rdf-suggestions{position:absolute;z-index:30;top:calc(100% + 3px);left:0;right:0;max-height:280px;overflow:auto;padding:5px;margin:0;list-style:none;border:1px solid #d9e4d7;border-radius:12px;background:#fff;box-shadow:0 12px 32px #203b2f22}
+.roam-destination-field .rdf-option{display:flex;align-items:flex-start;gap:9px;padding:10px 9px;color:#254c3f;font-size:13px;cursor:pointer;border-radius:8px;min-height:44px}
+.roam-destination-field .rdf-option>svg{flex-shrink:0;margin-top:2px;color:#51846c}
+.roam-destination-field .rdf-option>span{min-width:0;overflow-wrap:anywhere}
+.roam-destination-field .rdf-option strong{font-weight:700;display:block}
+.roam-destination-field .rdf-option small{display:block;color:#698174;font-size:11px}
+.roam-destination-field .rdf-option.rdf-active,.roam-destination-field .rdf-option:hover{background:#eaf3e7}
+.roam-destination-field .rdf-status{color:#698174;font-size:10px;font-weight:400;line-height:1.4;margin:0 0 3px}

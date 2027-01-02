@@ -23,3 +23,11 @@ test('recovery navigation preserves an invitation and rejects arbitrary destinat
   assert.equal(pathWithAuthDestination('/forgot-password', invite), '/forgot-password?next=' + encodeURIComponent(invite));
   assert.equal(pathWithAuthDestination('/login', 'https://evil.example'), '/login?next=%2Fdashboard');
 });
+
+test('only the exact lowercase opaque join-token route survives sign-in and recovery',()=>{
+  const join='/join/'+'a1'.repeat(32);
+  assert.equal(safeAuthDestination(join),join);
+  assert.equal(safeAuthCallbackDestination(join),join);
+  assert.equal(pathWithAuthDestination('/forgot-password',join),'/forgot-password?next='+encodeURIComponent(join));
+  for(const path of ['/join/'+'a'.repeat(63),'/join/'+'a'.repeat(65),'/join/'+'A'.repeat(64),join+'/',join+'?next=/dashboard',join+'#x','//join/'+ 'a'.repeat(64),'/join/%61'+'a'.repeat(63),'/join/../dashboard','https://evil.example'+join])assert.equal(safeAuthDestination(path),'/dashboard');
+});

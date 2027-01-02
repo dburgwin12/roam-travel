@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyTravelUrl, parseTravelDetails, importedStayCapacityDetails } from '../src/lib/travel-import.ts';
+import { classifyTravelUrl, parseTravelDetails, importedStayCapacityDetails, importedPricing } from '../src/lib/travel-import.ts';
 
 test('public Airbnb listings are canonicalized without booking or tracking parameters', () => {
   assert.deepEqual(
@@ -320,4 +320,37 @@ test('anchored room OCR does not disturb reservation total, private booked count
     guests:16,guestCapacityAtLeast:true,bedrooms:10,beds:10,bathrooms:11.5,bookedGuests:7,
     price:1234.56,currency:'USD',
   });
+});
+
+test('printed Trip.com PDF header and breadcrumb survive private-use font glyphs and multi-column prices',()=>{
+  const source=[
+    '1/1/27, 10:26 PM Example Reef and Bird Sanctuary Tour | Trip.com',
+    'Hote\uE050s & Homes Attractions & Activities',
+    'Home \u{F133D} Sample City \u{F133D} Experiences \u{F133D} Examp\uE050e Reef and Bird Sanctuary Tour Product ID\uE092 123456',
+    'View a\uE050\uE050 20 photos',
+    'Examp\uE050e Reef and Bird Sanctuary  From $73.00',
+    'Se\uE050ect package','per person','Tour','Package and price',
+    'Local time Currency: USD Prices shown are the lowest prices for the current date',
+    'A single attraction 1 hour','Lunch voucher $30,000 COP',
+    '1/1/27, 10:26 PM Example Reef and Bird Sanctuary Tour | Trip.com',
+  ].join('\n');
+  const parsed=parseTravelDetails(source,{kind:'activity',expectedCurrency:'USD'});
+  assert.deepEqual(parsed,{name:'Example Reef and Bird Sanctuary Tour',location:'Sample City',price:73,priceIsFrom:true,currency:'USD'});
+  assert.deepEqual(importedPricing(source,parsed,'activity'),{price:'73',currency:'USD',priceBasis:'per_person'});
+});
+test('printed Trip.com PDF does not invent price from package exclusions or a conflicting product header',()=>{
+  const source='1/1/27, 10:26 PM Sample Reef Tour | Trip.com\nHome › Sample City › Experiences › Sample Reef Tour Product ID: 123456\nProduct details\nVoucher $30000 COP\n1 hour in museum';
+  const parsed=parseTravelDetails(source,{kind:'activity'});
+  assert.equal(parsed.name,'Sample Reef Tour');assert.equal(parsed.location,'Sample City');assert.equal(parsed.price,undefined);assert.equal(parsed.duration,undefined);
+  assert.equal(parseTravelDetails('Some Browser Tab | Trip.com\nFrom $73.00',{kind:'activity'}).name,undefined);
+});
+test('a single excursion brochure can use a clear uppercase title above its day-trip subtitle',()=>{
+  const text='Funded by a public program\nEXAMPLE MONASTERY AND FOREST TRAIL WALK\nDAY TRIP FROM SAMPLE CITY\nOperation months: summer\nPrice per person: EUR 70\nDuration: 8 hours';
+  const result=parseTravelDetails(text,{kind:'activity'});
+  assert.equal(result.name,'EXAMPLE MONASTERY AND FOREST TRAIL WALK');
+  assert.equal(result.location,undefined);
+  assert.equal(result.price,70);
+});
+test('font icon glyphs in generic marketing headings must not become imported excursion names',()=>{
+  assert.equal(parseTravelDetails('Tour: \uF00C Expert Tours for the Entire Region',{kind:'activity'}).name,undefined);
 });

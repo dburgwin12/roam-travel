@@ -37,3 +37,15 @@ test('import requests only verified endpoints and returns bounded image with att
   assert.deepEqual(paths,['en.wikipedia.org','commons.wikimedia.org','upload.wikimedia.org']);assert.equal(photo.file.size,3);
   assert.equal(photo.attribution.artist,'Segab');
 });
+
+test('verified legacy Creative Commons license and official thumbnail host',()=>{
+ const f=fixture();const info=f.query.pages[0].imageinfo[0];
+ info.extmetadata.LicenseShortName.value='CC BY-SA 3.0';info.extmetadata.LicenseUrl={value:'http://creativecommons.org/licenses/by-sa/3.0/'};
+ info.thumburl='https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/Karibiska_havet_i_Colombia.jpg/960px-Karibiska_havet_i_Colombia.jpg';
+ const p=licensedCommonsPhoto(f,'Karibiska_havet_i_Colombia.jpg');
+ assert.equal(p.attribution.licenseUrl,'https://creativecommons.org/licenses/by-sa/3.0/');
+ assert.equal(new URL(p.url).host,'thumb.wikimedia.org');
+ assert.equal(licensedCommonsPhoto(f,'Another.jpg'),null);
+ info.extmetadata.LicenseUrl.value='https://creativecommons.org/licenses/by-nc/3.0/';
+ assert.equal(licensedCommonsPhoto(f),null);
+});

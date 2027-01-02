@@ -159,3 +159,9 @@
 @media (prefers-reduced-motion: reduce) {
   .roam-home * { transition: none !important; }
 }
+
+.roam-home .rh-trip-card-link{display:block;text-decoration:none;color:inherit}
+.roam-home .rh-trip-card-credit{display:block;border-top:1px solid var(--rh-line);color:var(--rh-muted);padding:8px 14px;font-size:9px}
+.roam-home .rh-hero-credit{max-width:min(48%,420px);line-height:1.4;overflow-wrap:anywhere}
+.roam-home .rh-use-title{align-self:flex-start;background:none;border:0;color:var(--rh-teal);font:inherit;font-weight:700;font-size:11px;text-decoration:underline;padding:0;cursor:pointer}
+.roam-home .rh-use-title:disabled{opacity:.5;cursor:not-allowed}

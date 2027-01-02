@@ -4,11 +4,15 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CalendarDays, Compass, LogOut, MapPin, Plus, Users, Luggage, Sparkles } from 'lucide-react';
-import type { User } from '@supabase/supabase-js';
+import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { clearDevicePushOnSignOut } from '@/lib/push-notifications';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
 import { getMyTrips } from '@/lib/trips';
 import type { GroupTrip } from '@/types/trips';
+import DestinationField from '@/components/DestinationField';
+import { TripCoverCredit,tripCoverBackground,useTripCover } from '@/components/TripCover';
+import { findAndSaveTripCover } from '@/lib/destination-cover';
+import { suggestTripName,type DestinationCity } from '@/lib/destination-cover-core';
 import './dashboard-home.css';
 
 function formatDate(date: string): string {
@@ -24,16 +28,33 @@ function tripDates(trip: GroupTrip): string {
   return 'Dates to be decided';
 }
 
-function isCartagena(destination: string): boolean {
-  return /cartagena/i.test(destination);
+function DashboardTripCard({trip,client,userId}:{trip:GroupTrip;client:SupabaseClient|null;userId?:string}){
+  const cover=useTripCover(client,trip,userId);
+  return <article className="rh-trip-card">
+    <Link className="rh-trip-card-link" href={`/trips/${trip.id}`}>
+      <div className={`rh-trip-art ${cover.fallback==='cartagena'?'rh-trip-coast':'rh-trip-world'}`} style={tripCoverBackground(cover.imageUrl,'card')}>
+        <span className="rh-trip-badge">{trip.owner_id===userId?'Organizer':'Crew member'}</span>
+        {!cover.imageUrl&&cover.fallback!=='cartagena'&&<Compass size={42} strokeWidth={1} className="rh-trip-compass"/>}
+      </div>
+      <div className="rh-trip-card-content">
+        <h3>{trip.title}</h3>
+        <div className="rh-card-detail"><MapPin size={15}/>{trip.destination||'Destination to decide'}</div>
+        <div className="rh-card-detail"><CalendarDays size={15}/>{tripDates(trip)}</div>
+        <div className="rh-trip-card-footer"><span>Explore your trip</span><ArrowRight size={18}/></div>
+      </div>
+    </Link>
+    <TripCoverCredit cover={cover} className="rh-trip-card-credit"/>
+  </article>;
 }
 
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [trips, setTrips] = useState<GroupTrip[]>([]);
-  const [title, setTitle] = useState('Cartagena 2027');
-  const [destination, setDestination] = useState('Cartagena, Colombia');
+  const [title, setTitle] = useState('');
+  const [titleEdited,setTitleEdited]=useState(false);
+  const [destination, setDestination] = useState('');
+  const [selectedCity,setSelectedCity]=useState<DestinationCity|null>(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [message, setMessage] = useState('');
@@ -79,11 +100,22 @@ export default function DashboardPage() {
         .insert({ owner_id: user.id, title: title.trim(), destination: destination.trim(), start_date: startDate || null, end_date: endDate || null })
         .select('*').single();
       if (error) throw error;
-      setTrips(current => [data, ...current]);
-      setTitle('');
-      setStartDate('');
-      setEndDate('');
-      setMessage('Your trip is ready! Open it to invite your crew and start planning.');
+      const created=data as GroupTrip;
+      let finished=created;
+      let coverSaved=false;
+      setMessage('Trip created. Looking for a licensed destination photo…');
+      try {
+        const covered=await findAndSaveTripCover(client,created,user.id,selectedCity,setMessage);
+        if(covered){finished=covered;coverSaved=true;}
+      } catch {
+        // A failure in optional photography must never report the already
+        // created private trip as failed or invite a duplicate creation.
+      }
+      setTrips(current=>[finished,...current]);
+      setTitle('');setTitleEdited(false);
+      setDestination('');setSelectedCity(null);
+      setStartDate('');setEndDate('');
+      setMessage(coverSaved?'Your trip is ready with a licensed destination photo!':'Your trip is ready! If no verified photo was available, use trip settings to change or retry the cover.');
     } catch (error) {
       setMessage(error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Could not create your trip. Try again.');
     } finally { setCreating(false); }
@@ -103,11 +135,13 @@ export default function DashboardPage() {
     }
   }
 
+  const featuredTrip = trips.find(trip => trip.start_date && (!trip.end_date || trip.end_date >= new Date().toISOString().slice(0,10))) ?? trips[0];
+  const featuredCover=useTripCover(client,featuredTrip,user?.id);
+
   if (loading) {
     return <main className="roam-home"><div className="rh-loading" role="status"><Compass size={28} /><strong>Getting your travel space ready…</strong></div></main>;
   }
 
-  const featuredTrip = trips.find(trip => trip.start_date && (!trip.end_date || trip.end_date >= new Date().toISOString().slice(0, 10))) ?? trips[0];
   const hostedTrips = trips.filter(trip => trip.owner_id === user?.id).length;
   const name = typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim().split(/\s+/)[0] : '';
 
@@ -137,10 +171,10 @@ export default function DashboardPage() {
 
       {loadError && <p className="rh-notice" role="alert">{loadError}</p>}
 
-      <section className={`rh-hero ${!featuredTrip || isCartagena(featuredTrip.destination) ? 'rh-hero-coast' : 'rh-hero-world'}`} aria-labelledby="rh-hero-heading">
+      <section className={`rh-hero ${featuredCover.fallback==='cartagena'?'rh-hero-coast':'rh-hero-world'}`} style={tripCoverBackground(featuredCover.imageUrl,'hero')} aria-labelledby="rh-hero-heading">
         <div className="rh-hero-top">
           <span className="rh-hero-badge"><Users size={15}/>{featuredTrip ? 'YOUR GROUP GETAWAY' : 'A NEW ADVENTURE'}</span>
-          {(!featuredTrip || isCartagena(featuredTrip.destination)) && <span className="rh-hero-credit">Cartagena street · Wikimedia Commons</span>}
+          <TripCoverCredit cover={featuredCover} className="rh-hero-credit"/>
         </div>
         <div className="rh-hero-content">
           <div>
@@ -167,18 +201,7 @@ export default function DashboardPage() {
             <a className="rh-secondary" href="#create-trip"><Plus size={16}/> New trip</a>
           </div>
           {trips.length ? <div className="rh-trip-grid">
-            {trips.map(trip => <Link className="rh-trip-card" key={trip.id} href={`/trips/${trip.id}`}>
-              <div className={`rh-trip-art ${isCartagena(trip.destination) ? 'rh-trip-coast' : 'rh-trip-world'}`}>
-                <span className="rh-trip-badge">{trip.owner_id === user?.id ? 'Organizer' : 'Crew member'}</span>
-                {!isCartagena(trip.destination) && <Compass size={42} strokeWidth={1} className="rh-trip-compass"/>}
-              </div>
-              <div className="rh-trip-card-content">
-                <h3>{trip.title}</h3>
-                <div className="rh-card-detail"><MapPin size={15}/>{trip.destination || 'Destination to decide'}</div>
-                <div className="rh-card-detail"><CalendarDays size={15}/>{tripDates(trip)}</div>
-                <div className="rh-trip-card-footer"><span>Explore your trip</span><ArrowRight size={18}/></div>
-              </div>
-            </Link>)}
+            {trips.map(trip=><DashboardTripCard key={trip.id} trip={trip} client={client} userId={user?.id}/>)}
           </div> : <div className="rh-empty">
             <span className="rh-empty-icon"><Luggage size={32} strokeWidth={1.5}/></span>
             <h3>{loadError ? 'Your trips could not be loaded.' : 'Make room for your first adventure.'}</h3>
@@ -194,12 +217,12 @@ export default function DashboardPage() {
           <p>Give your getaway a name and a destination. You can add more details later.</p>
           <form onSubmit={createTrip}>
             <label htmlFor="triptitle">Trip name</label>
-            <input id="triptitle" value={title} required maxLength={200} onChange={event => setTitle(event.target.value)} placeholder="Cartagena 2027" />
-            <label htmlFor="destination">Destination</label>
-            <input id="destination" value={destination} required maxLength={200} onChange={event => setDestination(event.target.value)} placeholder="City, country" />
+            <input id="triptitle" value={title} required maxLength={200} disabled={creating} onChange={event=>{setTitleEdited(true);setTitle(event.target.value);}} placeholder="Your trip name"/>
+            {titleEdited&&destination.trim()&&<button type="button" className="rh-use-title" disabled={creating} onClick={()=>{setTitleEdited(false);setTitle(suggestTripName(destination,startDate,selectedCity));}}>Use suggested trip name</button>}
+            <DestinationField id="destination" value={destination} disabled={creating} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);if(!titleEdited)setTitle(suggestTripName(value,startDate,city));}}/>
             <div className="rh-date-row">
-              <div><label htmlFor="tripstart">Start date <span>(optional)</span></label><input type="date" id="tripstart" value={startDate} onChange={event => setStartDate(event.target.value)}/></div>
-              <div><label htmlFor="tripend">End date <span>(optional)</span></label><input type="date" id="tripend" value={endDate} min={startDate || undefined} onChange={event => setEndDate(event.target.value)}/></div>
+              <div><label htmlFor="tripstart">Start date <span>(optional)</span></label><input type="date" id="tripstart" value={startDate} disabled={creating} onChange={event=>{const value=event.target.value;setStartDate(value);if(!titleEdited)setTitle(suggestTripName(destination,value,selectedCity));}}/></div>
+              <div><label htmlFor="tripend">End date <span>(optional)</span></label><input type="date" id="tripend" value={endDate} disabled={creating} min={startDate || undefined} onChange={event=>setEndDate(event.target.value)}/></div>
             </div>
             <button type="submit" className="rh-primary" disabled={!user || creating}>{creating ? 'Creating your trip…' : 'Create trip'}<ArrowRight size={18}/></button>
           </form>

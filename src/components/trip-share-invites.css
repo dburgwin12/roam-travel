@@ -1,0 +1,23 @@
+.share-invite-panel{min-width:0;overflow-wrap:anywhere}
+.share-invite-panel h2{display:flex;align-items:center;gap:.45rem}
+.share-invite-panel>p,.share-invite-help{font-size:.88rem;color:#5d726a;line-height:1.5}
+.share-invite-ready{display:grid;gap:.7rem;padding:1rem;margin:1rem 0;border:1px solid #dbe6df;background:#f5f9f5;border-radius:12px;min-width:0}
+.share-invite-qr{display:flex;flex-direction:column;align-items:center;gap:.5rem;text-align:center}
+.share-invite-qr img{width: min(224px,100%);height:auto;background:white;border-radius:8px;object-fit:contain}
+.share-invite-qr small{display:block;color:#5d726a;margin-top:.25rem}
+.share-invite-copy{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.share-invite-copy input{flex:1 1 11rem;min-width:0}
+.share-invite-sms{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;text-align:center;text-decoration:none;min-height:44px}
+.share-invite-list-heading{display:flex;align-items:center;gap:.5rem;justify-content:space-between;margin-top:1.25rem;flex-wrap:wrap}
+.share-invite-list-heading h3{margin:0;display:flex;gap:.4rem;align-items:center}
+.share-invite-count{padding:.15rem .5rem;border-radius:1rem;background:#d6e9df;color:#28594a;font-size:.85rem}
+.share-invite-entry{padding:1rem 0;border-bottom:1px solid #dbe6df}
+.share-invite-entry p{font-size:.9rem;color:#5d726a}
+.share-invite-entry small{color:#5d726a;display:block;margin:.3rem 0;font-size:.78rem}
+.share-invite-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.share-invite-status{padding:.25rem .52rem;border-radius:1rem;background:#edf3ee;color:#34594b;font-size:.8rem;font-weight:700}
+.share-invite-status.pending{background:#faedcf;color:#815a18}.share-invite-status.denied,.share-invite-status.revoked,.share-invite-status.expired{background:#f3eeec;color:#765347}
+.share-invite-identity{display:grid;margin:.55rem 0 .4rem;min-width:0;overflow-wrap:anywhere}
+.share-invite-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.55rem 0}
+.share-invite-actions button{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;margin:0!important}
+@media(max-width:460px){.share-invite-actions button,.share-invite-copy button{width:100%}}

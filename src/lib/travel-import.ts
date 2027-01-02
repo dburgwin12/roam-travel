@@ -193,7 +193,7 @@ function identifyLabel(raw: string): { key?: Label; value?: string; currency?: s
 
 function safeText(value: string, max: number): string | undefined {
   const text = value.trim().replace(/\s+/g, ' ');
-  if (!text || text.length > max || SECRET.test(text) || /<[^>]+>|[\x00-\x1f\x7f]/.test(text)) return undefined;
+  if (!text || text.length > max || SECRET.test(text) || /<[^>]+>|[\x00-\x1f\x7f\p{Co}]/u.test(text)) return undefined;
   return text;
 }
 
@@ -482,9 +482,88 @@ function nativeListingHeader(lines: string[]):NativeListing|undefined {
 
 type ParsedPrice = NonNullable<ReturnType<typeof parsePrice>>;
 
+/**
+ * Browser-printed Trip.com pages can include a clean document title in a
+ * print header, an inline Product ID/breadcrumb, and a multi-column "From"
+ * price. Embedded fonts sometimes export private-use glyphs for punctuation.
+ * Recover only facts tied to these explicit page-level anchors. Never infer a
+ * whole-tour duration from attraction timings or a price from a voucher.
+ */
+export function activityImportLines(textValue:string):string[]{
+  const lines=textValue.slice(0,32_000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const front=lines.slice(0,24);
+  const headerTitles=lines.flatMap(line=>{
+    const cleaned=line.replace(/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\s+/i,'');
+    const match=/^(.{3,200}?)\s*\|\s*Trip\.com\s*$/i.exec(cleaned);
+    const title=match?safeText(match[1],200):undefined;
+    return title&&!/[\p{Co}]/u.test(title)?[title]:[];
+  });
+  const heading=unique(headerTitles);
+  // A browser print timestamp or an inline breadcrumb/product marker is
+  // strong evidence this is the multi-column PDF layout. Ordinary copied
+  // pages with standalone product titles keep their existing parser path.
+  const printLayout=front.some(line=>/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4},?\s+\d{1,2}:\d{2}/.test(line)&&/\|\s*Trip\.com$/i.test(line))||front.some(line=>/^Home\s+[\p{Co}›»>]/u.test(line)&&/\bProduct\s+ID\b/i.test(line));
+  if(!printLayout){
+    // Printed single excursion brochures sometimes have one clear large
+    // uppercase activity title immediately above its "DAY TRIP FROM" subtitle.
+    // Require both nearby explicit duration and price labels; the departure
+    // city is not necessarily the activity location, so do not infer one.
+    const brochureTitles:string[]=[];
+    for(let i=1;i<Math.min(lines.length,15);i++){
+      if(!/^(?:(?:half|full)[ -])?day trip from\s+[\p{L} .’'\-]{2,80}$/iu.test(lines[i]))continue;
+      const candidate=safeText(lines[i-1],160);
+      const following=lines.slice(i+1,i+12);
+      if(candidate&&candidate===candidate.toLocaleUpperCase('en-US')&&candidate.split(/\s+/).length>=4&&
+        !/\b(?:terms and conditions|price list|booking conditions|our excursions)\b/i.test(candidate)&&
+        following.some(line=>/^(?:duration)\b/i.test(line))&&following.some(line=>/^(?:price per person|price)\b/i.test(line)))brochureTitles.push(candidate);
+    }
+    const title=unique(brochureTitles);
+    return title?[...lines,'Activity name: '+title]:lines;
+  }
+  const productMarker=front.findIndex(line=>/\bProduct\s+ID\b/i.test(line));
+  const ids=[...front.join('\n').matchAll(/\bProduct\s+ID[\s:\p{Co}]*(\d{1,20})\b/giu)].map(match=>match[1]);
+  if(!heading||productMarker<0||!unique(ids))return lines;
+  // The browser print header is an independent title anchor. Exclude
+  // duplicate headers from local pasted/printed source processing.
+  // A standalone navigation label such as 'Tour' is not a name field in a
+  // verified printed product page; the repeated browser title is authoritative.
+  const normalized=lines.filter(line=>!/^(?:tour|experience|activity|name|title)$/i.test(line));
+  normalized.push('Activity name: '+heading);
+  const crumb=front.flatMap(line=>{
+    const m=/^Home\s+[\p{Co}›»>]+\s+(.{2,120}?)\s+[\p{Co}›»>]+\s+(?:Experiences|Attractions(?:\s*&\s*Activities)?|Things to do)\s+[\p{Co}›»>]+/iu.exec(line);
+    const place=m?safeText(m[1],120):undefined;
+    return place&&!/\p{Co}/u.test(place)?[place]:[];
+  });
+  const place=unique(crumb);if(place)normalized.push('Location: '+place);
+  // Only the starting price in the product header, not later package/sold-out
+  // pricing or inclusions. Currency must be stated or reviewed by the traveler.
+  const priceWindow=lines.slice(productMarker+1,productMarker+12);
+  const foundPrices: {value:string;perPerson:boolean}[]=[];
+  for(let i=0;i<priceWindow.length;i++){
+    const match=/\bFrom\s+((?:US\$|CA\$|AU\$|NZ\$|MX\$|[ACR]\$|[$€£₹₩¥]|[A-Z]{3})\s*\d[\d,.\u00a0\u202f]*)\s*(?:per\s+(?:person|adult|guest))?/i.exec(priceWindow[i]);
+    if(match){
+      const perPerson=/\bper\s+(?:person|adult|guest)\b/i.test(match[0])||priceWindow.slice(i+1,i+4).some(line=>/^per\s+(?:person|adult|guest)\b/i.test(line));
+      foundPrices.push({value:match[1].trim(),perPerson});
+    }
+  }
+  const rate=unique(foundPrices.map(item=>item.value));
+  const currencies=[...lines.join('\n').matchAll(/\bCurrency\s*[:\p{Co}]\s*([A-Z]{3})\b/giu)].map(match=>match[1].toUpperCase()).filter(code=>CURRENCY_CODES.has(code));
+  const code=unique(currencies);
+  if(rate&&new Set(currencies).size<=1){
+    const parsed=parsePrice(rate,code);
+    if(parsed&&parsed.price>0){
+      const per=foundPrices.some(item=>item.perPerson);
+      const value=(parsed.currency?parsed.currency+' '+parsed.price:rate)+(per?' per person':'');
+      normalized.push('From: '+value);
+      if(parsed.currency)normalized.push('Currency: '+parsed.currency);
+    }
+  }
+  return normalized;
+}
+
 /** Parse labeled and recognizable native page text locally; never retain raw confirmation text. */
 export function parseTravelDetails(text: string, context: TravelParseContext = {}): TravelDetails {
-  const lines = text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const lines = context.kind==='activity'?activityImportLines(text):text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const listingHeader=context.kind==='stay'?nativeListingHeader(lines):undefined;
   const strings: Partial<Record<keyof TravelDetails, string[]>> = {};
   const numberFields = { bedrooms: [] as number[], bathrooms: [] as number[], guests: [] as number[], bookedGuests: [] as number[], beds: [] as number[] };
@@ -692,7 +771,7 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
 /** Apply only an unambiguous amount/currency pair; never re-label an existing amount. */
 export function importedPricing(text: string, parsed: TravelDetails, kind: 'stay' | 'activity'): { price: string; currency: string; priceBasis: 'unspecified' | 'per_person' | 'total' } | null {
   if (parsed.price === undefined || !parsed.currency) return null;
-  const lines = text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const lines = kind==='activity'?activityImportLines(text):text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const matched: ('unspecified' | 'per_person' | 'total')[] = [];
   for (let index = 0; index < lines.length; index++) {
     const label = identifyLabel(lines[index]);

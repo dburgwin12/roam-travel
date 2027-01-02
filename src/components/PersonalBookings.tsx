@@ -42,14 +42,14 @@ export default function PersonalBookings({ client, tripId, userId }: Props) {
   }
 
   return <section className="panel">
-    <h2>Flights & tickets</h2>
-    <p>Save your own reservations. Share only what you choose with your crew.</p>
+    <h2>Tickets & other bookings</h2>
+    <p>Use the flight board above to coordinate flights. Other bookings are private by default. Shared descriptions are visible to your crew, so leave confirmation codes out of them.</p>
     <form onSubmit={addBooking}>
       <label htmlFor="bookingTitle">Booking description</label>
       <input id="bookingTitle" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} placeholder="Flight to Cartagena" />
       <label htmlFor="bookingKind">Type</label>
       <select id="bookingKind" value={kind} onChange={event => setKind(event.target.value as Booking['kind'])}>
-        <option value="ticket">Ticket</option><option value="flight">Flight</option><option value="other">Other</option>
+        <option value="ticket">Ticket</option><option value="other">Other</option>
       </select>
       <label><input type="checkbox" checked={share} onChange={event => setShare(event.target.checked)} /> Share with my trip group</label>
       <button className="primary">Save booking</button>

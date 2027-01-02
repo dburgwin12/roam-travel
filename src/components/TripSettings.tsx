@@ -2,6 +2,9 @@
 import { FormEvent, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GroupTrip } from '@/types/trips';
+import DestinationField from '@/components/DestinationField';
+import TripCoverSettings from '@/components/TripCoverSettings';
+import type { DestinationCity } from '@/lib/destination-cover-core';
 
 interface Props {
   client: SupabaseClient;
@@ -12,6 +15,7 @@ interface Props {
 export default function TripSettings({ client, trip, onSaved }: Props) {
   const [title, setTitle] = useState(trip.title);
   const [destination, setDestination] = useState(trip.destination);
+  const [selectedCity,setSelectedCity]=useState<DestinationCity|null>(null);
   const [startDate, setStartDate] = useState(trip.start_date ?? '');
   const [endDate, setEndDate] = useState(trip.end_date ?? '');
   const [message, setMessage] = useState('');
@@ -36,14 +40,13 @@ export default function TripSettings({ client, trip, onSaved }: Props) {
     setMessage('Trip settings saved.');
   }
 
-  return <section className="panel">
+  return <><section className="panel">
     <h2>Official trip settings</h2>
     <p>Only the trip owner can change the destination and dates.</p>
     <form onSubmit={saveSettings}>
       <label htmlFor="tripName">Trip name</label>
       <input id="tripName" required value={title} onChange={event => setTitle(event.target.value)} />
-      <label htmlFor="tripDestination">Destination</label>
-      <input id="tripDestination" required value={destination} onChange={event => setDestination(event.target.value)} />
+      <DestinationField id="tripDestination" value={destination} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);}}/>
       <label htmlFor="tripStart">Start date</label>
       <input id="tripStart" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} />
       <label htmlFor="tripEnd">End date</label>
@@ -51,5 +54,5 @@ export default function TripSettings({ client, trip, onSaved }: Props) {
       <button className="primary">Save trip</button>
     </form>
     {message && <p role="status">{message}</p>}
-  </section>;
+  </section><TripCoverSettings client={client} trip={trip} selectedCity={selectedCity} onSaved={onSaved}/></>;
 }

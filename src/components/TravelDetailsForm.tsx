@@ -85,7 +85,7 @@ export default function TravelDetailsForm(props: Props) {
     const sources:Partial<Record<keyof Draft,string>>={};
     const put=(key:keyof Draft,value:string|number|undefined|null,origin=inputOrigin)=>{if(value!==undefined&&value!==null&&value!==''){(updates as Record<string,string>)[key]=String(value);sources[key]=origin;}};
     put('name',parsed.name??provider?.name,parsed.name?inputOrigin:'public link');put('location',parsed.location??provider?.location,parsed.location?inputOrigin:'public link');
-    if(pricing){Object.assign(updates,pricing);for(const key of ['price','currency','priceBasis','priceQualifier'] as const)sources[key]=localPrice?inputOrigin:'public link';}
+    if(pricing){const keys=stay?(['price','currency'] as const):(['price','currency','priceBasis','priceQualifier'] as const);for(const key of keys){put(key,pricing[key],localPrice?inputOrigin:'public link');}}
     if(stay){put('bedrooms',parsed.bedrooms);put('beds',parsed.beds);put('bathrooms',parsed.bathrooms);put('guests',capacity);put('bookedGuests',parsed.bookedGuests);put('checkIn',parsed.checkIn);put('checkOut',parsed.checkOut);put('checkInTime',parsed.checkInTime);put('checkOutTime',parsed.checkOutTime);}
     else{put('duration',parsed.duration??provider?.duration,parsed.duration?inputOrigin:'public link');}
     put('notes',parsed.description??provider?.description,parsed.description?inputOrigin:'public link');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalTripcomUrl, isPublicTripcomAddress, parseTripcomActivity, importTripcomActivity } from '../src/lib/tripcom-import.ts';
+import { canonicalTripcomUrl, isPublicTripcomAddress, parseTripcomActivity, importTripcomActivity, importTripcomActivityDetailed, createPinnedTripcomLookup, classifyTripcomResponse } from '../src/lib/tripcom-import.ts';
 
 const URL = 'https://us.trip.com/things-to-do/detail/123456';
 function fixture({ id = 123456, name = 'Sample reef tour', unit = 'person', type = 'AggregateOffer', price = 35.06, sourceUrl = URL, currency = 'USD', location = 'Coral Bay', duration } = {}) {
@@ -90,4 +90,41 @@ test('price without valid currency does not autofill', () => {
 
 test('unsupported URL returns before network lookup', async () => {
   assert.equal(await importTripcomActivity('https://127.0.0.1/'), null);
+});
+
+test('pinned provider lookup supports single and all-address Node TLS callbacks', () => {
+  const lookup = createPinnedTripcomLookup('93.184.216.34');
+  lookup('us.trip.com', { family: 4 }, (error, address, family) => {
+    assert.equal(error, null);
+    assert.equal(address, '93.184.216.34');
+    assert.equal(family, 4);
+  });
+  lookup('us.trip.com', { family: 4, all: true }, (error, addresses) => {
+    assert.equal(error, null);
+    assert.deepEqual(addresses, [{ address: '93.184.216.34', family: 4 }]);
+  });
+  lookup('evil.example', { all: true }, (error, addresses) => {
+    assert.equal(error.code, 'ERR_INVALID_IP_ADDRESS');
+    assert.deepEqual(addresses, []);
+  });
+  createPinnedTripcomLookup('127.0.0.1')('us.trip.com', { family: 4 }, (error, address) => {
+    assert.equal(error.code, 'ERR_INVALID_IP_ADDRESS');
+    assert.equal(address, '');
+  });
+});
+
+test('bounded provider diagnostics distinguish denial, redirect, format and size', () => {
+  const valid = { 'content-type': 'text/html; charset=utf-8', 'content-length': '100' };
+  assert.equal(classifyTripcomResponse(200, valid), null);
+  assert.deepEqual(classifyTripcomResponse(403, valid), { ok: false, code: 'provider_denied', upstreamStatus: 403 });
+  assert.deepEqual(classifyTripcomResponse(429, valid), { ok: false, code: 'provider_rate_limited', upstreamStatus: 429 });
+  assert.deepEqual(classifyTripcomResponse(302, valid), { ok: false, code: 'provider_redirect', upstreamStatus: 302 });
+  assert.deepEqual(classifyTripcomResponse(503, valid), { ok: false, code: 'provider_http_error', upstreamStatus: 503 });
+  assert.deepEqual(classifyTripcomResponse(200, { 'content-type': 'application/json' }), { ok: false, code: 'unsupported_content' });
+  assert.deepEqual(classifyTripcomResponse(200, { ...valid, 'content-encoding': 'br' }), { ok: false, code: 'unsupported_content' });
+  assert.deepEqual(classifyTripcomResponse(200, { ...valid, 'content-length': '1500001' }), { ok: false, code: 'response_too_large' });
+});
+
+test('invalid import yields only a safe diagnostic reason, with no private input', async () => {
+  assert.deepEqual(await importTripcomActivityDetailed(URL + '?token=private'), { ok: false, code: 'invalid_url' });
 });

@@ -9,6 +9,7 @@ import TripInvitations from '@/components/TripInvitations';
 import TripMembers from '@/components/TripMembers';
 import PersonalBookings from '@/components/PersonalBookings';
 import TripSettings from '@/components/TripSettings';
+import TripWeather from '@/components/TripWeather';
 import TravelDetailsForm from '@/components/TravelDetailsForm';
 import TripPhoto from '@/components/TripPhoto';
 import { getTripSuggestions, reviewActivity, suggestActivity, updateActivity, voteOnActivity } from '@/lib/trips';
@@ -142,6 +143,7 @@ export default function TripPage() {
       {tab==='home'&&<section className="travel-content">
         <div className="travel-section-title"><div><span className="roam-eyebrow">THE GOOD STUFF STARTS HERE</span><h2>Your trip at a glance.</h2><p>Everything you and your crew are planning, in one place.</p></div></div>
         <div className="travel-stats"><button onClick={()=>openTab('stay')}><House size={23}/><span><small>Your stay</small><strong>{confirmed?'Confirmed':stayPending.length?stayPending.length+' option'+(stayPending.length===1?'':'s'):'Not selected'}</strong></span><ArrowRight size={18}/></button><button onClick={()=>openTab('plans')}><Compass size={23}/><span><small>Confirmed plans</small><strong>{approved.length}</strong></span><ArrowRight size={18}/></button><button onClick={()=>openTab('plans')}><CircleCheck size={23}/><span><small>Waiting for votes</small><strong>{pending.length}</strong></span><ArrowRight size={18}/></button></div>
+        <TripWeather destination={trip.destination} startDate={trip.start_date} endDate={trip.end_date}/>
         <div className="travel-section-title"><div><span className="roam-eyebrow">WHERE YOU’LL STAY</span><h2>Your group accommodation</h2></div><button className="travel-secondary" onClick={()=>openTab('stay')}>View stays <ArrowRight size={16}/></button></div>
         {confirmed?<div className="travel-card-grid">{renderStayCard(confirmed,true)}</div>:<div className="travel-empty"><House size={33}/><div><h3>{stayPending.length?'Your crew is choosing a stay':'Find your home away from home'}</h3><p>{stayPending.length?'Compare suggestions and confirm the best fit.':'Suggest a property or bring in your booking confirmation.'}</p></div><button className="primary" onClick={()=>openEditor({kind:'stay'})}><Plus size={17}/> Add a stay</button></div>}
         <div className="travel-section-title"><div><span className="roam-eyebrow">MEMORIES IN THE MAKING</span><h2>Discover your plans</h2></div><button className="travel-secondary" onClick={()=>openTab('plans')}>All plans <ArrowRight size={16}/></button></div>

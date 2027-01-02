@@ -8,7 +8,8 @@
  * Public product path is not disallowed by https://us.trip.com/robots.txt.
  */
 import { lookup } from 'node:dns/promises';
-import { request } from 'node:https';
+import { request, type RequestOptions } from 'node:https';
+import type { LookupFunction } from 'node:net';
 
 const HOST = 'us.trip.com';
 const TIMEOUT_MS = 7500;
@@ -183,46 +184,132 @@ export function isPublicTripcomAddress(address: string): boolean {
     (a === 203 && b === 0 && c === 113));
 }
 
-async function fetchPublicProduct(sourceUrl: string): Promise<string | null> {
+export type TripcomFailureCode =
+  | 'invalid_url' | 'dns_failed' | 'dns_rejected' | 'timeout' | 'network_failed'
+  | 'provider_denied' | 'provider_rate_limited' | 'provider_redirect' | 'provider_http_error'
+  | 'unsupported_content' | 'response_too_large' | 'metadata_missing';
+
+export interface TripcomFailure {
+  ok: false;
+  code: TripcomFailureCode;
+  upstreamStatus?: number;
+  networkCode?: string;
+}
+
+export type TripcomImportOutcome = { ok: true; imported: TripcomImportResult } | TripcomFailure;
+type TripcomFetchOutcome = { ok: true; html: string } | TripcomFailure;
+
+const NETWORK_CODES = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'ENETUNREACH', 'EHOSTUNREACH',
+  'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'ABORT_ERR',
+  'ERR_INVALID_IP_ADDRESS', 'ERR_INVALID_ARG_TYPE', 'ERR_TLS_CERT_ALTNAME_INVALID',
+  'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN',
+  'ERR_TLS_HANDSHAKE_TIMEOUT', 'DEPTH_ZERO_SELF_SIGNED_CERT',
+]);
+
+function failure(code: TripcomFailureCode, options?: { upstreamStatus?: number; networkCode?: string }): TripcomFailure {
+  return { ok: false, code, ...options };
+}
+
+function networkFailure(code: 'dns_failed' | 'network_failed', error: unknown, aborted: boolean): TripcomFailure {
+  if (aborted) return failure('timeout');
+  // Strict fixed vocabulary only; never surface raw errors, URLs, headers,
+  // addresses, or provider response bodies.
+  const raw = object(error)?.code;
+  const networkCode = typeof raw === 'string' && NETWORK_CODES.has(raw) ? raw : undefined;
+  if (networkCode === 'ETIMEDOUT' || networkCode === 'ABORT_ERR') return failure('timeout');
+  return failure(code, networkCode ? { networkCode } : undefined);
+}
+
+/** Honor both lookup callback contracts used by Node net/TLS. */
+export function createPinnedTripcomLookup(pinned: string): LookupFunction {
+  return (hostname, options, callback) => {
+    if (hostname !== HOST || !isPublicTripcomAddress(pinned)) {
+      const error = Object.assign(new Error('Pinned provider address rejected'), { code: 'ERR_INVALID_IP_ADDRESS' });
+      callback(error, options.all ? [] : '', 4);
+      return;
+    }
+    // Node versions with automatic address-family selection may request all
+    // addresses. Return the same single pinned address in the required shape.
+    if (options.all) callback(null, [{ address: pinned, family: 4 }]);
+    else callback(null, pinned, 4);
+  };
+}
+
+/** Accept only the intended HTML response; report bounded reason codes. */
+export function classifyTripcomResponse(status: number | undefined, headers: {
+  'content-type'?: string;
+  'content-encoding'?: string;
+  'content-length'?: string;
+}): TripcomFailure | null {
+  if (status !== 200) {
+    const validStatus = typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599;
+    const options = validStatus ? { upstreamStatus: status } : undefined;
+    if (status === 401 || status === 403) return failure('provider_denied', options);
+    if (status === 429) return failure('provider_rate_limited', options);
+    if (status !== undefined && status >= 300 && status < 400) return failure('provider_redirect', options);
+    return failure('provider_http_error', options);
+  }
+  if (!/^text\/html\b/i.test(headers['content-type'] ?? '') ||
+      (headers['content-encoding'] && headers['content-encoding'].trim().toLowerCase() !== 'identity')) {
+    return failure('unsupported_content');
+  }
+  const rawSize = headers['content-length'];
+  if (rawSize && (!/^\d+$/.test(rawSize) || Number(rawSize) > MAX_BYTES)) return failure('response_too_large');
+  return null;
+}
+
+async function fetchPublicProduct(sourceUrl: string): Promise<TripcomFetchOutcome> {
   // Resolve once, validate all results, and pin that address throughout the
   // HTTPS request. Hostname/TLS verification remains against the official host.
+  // No retry, alternate host, redirect, session or challenge interaction.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const addresses = await Promise.race([
-      lookup(HOST, { family: 4, all: true }),
-      new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
-    ]);
-    if (!addresses.length || addresses.some(result => !isPublicTripcomAddress(result.address))) return null;
-    if (controller.signal.aborted) return null;
+    let addresses;
+    try {
+      addresses = await Promise.race([
+        lookup(HOST, { family: 4, all: true }),
+        new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
+      ]);
+    } catch (error) {
+      return networkFailure('dns_failed', error, controller.signal.aborted);
+    }
+    if (controller.signal.aborted) return failure('timeout');
+    if (!addresses.length || addresses.some(result => result.family !== 4 || !isPublicTripcomAddress(result.address))) {
+      return failure('dns_rejected');
+    }
     const pinned = addresses[0].address;
-    return await new Promise<string | null>((resolve) => {
+    return await new Promise<TripcomFetchOutcome>((resolve) => {
       const path = new URL(sourceUrl).pathname;
-      const req = request({
+      // The HTTP request types omit this forwarded net connection option on
+      // some Node type versions; the runtime accepts it.
+      const connectionOptions: RequestOptions & { autoSelectFamily: boolean } = {
         protocol: 'https:',
         hostname: HOST,
         servername: HOST,
         family: 4,
+        autoSelectFamily: false,
         port: 443,
         path,
         method: 'GET',
         agent: false,
         signal: controller.signal,
-        lookup: (_host, _options, callback) => callback(null, pinned, 4),
+        lookup: createPinnedTripcomLookup(pinned),
         headers: {
           'User-Agent': 'RoamTravelLinkImport/1.0',
           'Accept': 'text/html',
           'Accept-Encoding': 'identity',
           'Accept-Language': 'en-US,en;q=0.9',
         },
-      }, (res) => {
-        // No redirects, retry loops, session cookies, or anti-bot bypass.
-        const size = Number(res.headers['content-length'] || 0);
-        if (res.statusCode !== 200 || !/^text\/html\b/i.test(res.headers['content-type'] ?? '') ||
-            (res.headers['content-encoding'] && res.headers['content-encoding'] !== 'identity') ||
-            size > MAX_BYTES) {
+      };
+      const req = request(connectionOptions, (res) => {
+        const rejected = classifyTripcomResponse(res.statusCode, res.headers);
+        if (rejected) {
+          // Do not consume or inspect a denied response, follow a redirect,
+          // change request identity, or retry a failed provider request.
+          resolve(rejected);
           res.destroy();
-          resolve(null);
           return;
         }
         let total = 0;
@@ -230,30 +317,39 @@ async function fetchPublicProduct(sourceUrl: string): Promise<string | null> {
         res.on('data', (chunk: Buffer) => {
           total += chunk.length;
           if (total > MAX_BYTES) {
+            resolve(failure('response_too_large'));
             res.destroy();
             req.destroy();
-            resolve(null);
             return;
           }
           chunks.push(chunk);
         });
-        res.once('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-        res.once('error', () => resolve(null));
-        res.once('aborted', () => resolve(null));
+        res.once('end', () => resolve({ ok: true, html: Buffer.concat(chunks).toString('utf8') }));
+        res.once('error', (error) => resolve(networkFailure('network_failed', error, controller.signal.aborted)));
+        res.once('aborted', () => resolve(failure(controller.signal.aborted ? 'timeout' : 'network_failed')));
       });
-      req.once('error', () => resolve(null));
+      req.once('error', (error) => resolve(networkFailure('network_failed', error, controller.signal.aborted)));
       req.end();
     });
-  } catch {
-    return null;
+  } catch (error) {
+    return networkFailure('network_failed', error, controller.signal.aborted);
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function importTripcomActivity(raw: string): Promise<TripcomImportResult | null> {
+/** Detailed outcome keeps the fallback diagnosable without private data. */
+export async function importTripcomActivityDetailed(raw: string): Promise<TripcomImportOutcome> {
   const sourceUrl = canonicalTripcomUrl(raw);
-  if (!sourceUrl) return null;
-  const html = await fetchPublicProduct(sourceUrl);
-  return html ? parseTripcomActivity(html, sourceUrl) : null;
+  if (!sourceUrl) return failure('invalid_url');
+  const response = await fetchPublicProduct(sourceUrl);
+  if (!response.ok) return response;
+  const imported = parseTripcomActivity(response.html, sourceUrl);
+  return imported ? { ok: true, imported } : failure('metadata_missing');
+}
+
+/** Backward-compatible helper for consumers that only need result or fallback. */
+export async function importTripcomActivity(raw: string): Promise<TripcomImportResult | null> {
+  const outcome = await importTripcomActivityDetailed(raw);
+  return outcome.ok ? outcome.imported : null;
 }

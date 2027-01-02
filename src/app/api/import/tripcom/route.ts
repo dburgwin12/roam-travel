@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
-import { canonicalTripcomUrl, importTripcomActivity } from '@/lib/tripcom-import';
+import { canonicalTripcomUrl, importTripcomActivityDetailed, type TripcomFailure } from '@/lib/tripcom-import';
 
 export const runtime = 'nodejs';
 export const maxDuration = 15;
@@ -62,7 +62,31 @@ export async function POST(request: NextRequest) {
     return error('Could not verify your Roam sign-in.', 401);
   }
 
-  const imported = await importTripcomActivity(source);
-  if (!imported) return error('Trip.com did not provide supported public details. Paste the visible activity details or enter them manually.', 422);
-  return NextResponse.json(imported, { headers: RESPONSE_HEADERS });
+  const outcome = await importTripcomActivityDetailed(source);
+  if (!outcome.ok) return providerFallback(outcome);
+  return NextResponse.json(outcome.imported, { headers: RESPONSE_HEADERS });
+}
+
+function providerFallback(outcome: TripcomFailure) {
+  const reasons: Record<TripcomFailure['code'], string> = {
+    invalid_url: 'This Trip.com link is not a supported public activity page.',
+    dns_failed: 'Roam could not resolve the Trip.com service.',
+    dns_rejected: 'Roam could not establish a safe connection to Trip.com.',
+    timeout: 'Trip.com did not respond within the import timeout.',
+    network_failed: 'Roam could not connect to Trip.com.',
+    provider_denied: 'Trip.com refused the public details request.',
+    provider_rate_limited: 'Trip.com temporarily limited requests.',
+    provider_redirect: 'Trip.com redirected the request; Roam does not follow those redirects.',
+    provider_http_error: 'Trip.com returned an unsuccessful response.',
+    unsupported_content: 'Trip.com returned an unsupported response format.',
+    response_too_large: 'The Trip.com page exceeded the import size limit.',
+    metadata_missing: 'Trip.com did not provide supported structured product details.',
+  };
+  const statusText = outcome.upstreamStatus ? ` (HTTP ${outcome.upstreamStatus})` : '';
+  return NextResponse.json({
+    error: `${reasons[outcome.code]}${statusText} Paste the visible activity details or enter them manually.`,
+    code: outcome.code,
+    ...(outcome.upstreamStatus !== undefined ? { upstreamStatus: outcome.upstreamStatus } : {}),
+    ...(outcome.networkCode ? { networkCode: outcome.networkCode } : {}),
+  }, { status: 422, headers: RESPONSE_HEADERS });
 }

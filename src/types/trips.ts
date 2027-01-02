@@ -1,3 +1,5 @@
+import type { TripCityStop } from '@/lib/trip-city-stops';
+export type { TripCityStop } from '@/lib/trip-city-stops';
 import type { PhotoAttribution } from '@/lib/wikimedia-photo';
 import type { CoverAttribution, CoverMode } from '@/lib/destination-cover-core';
 /** Roles are assigned by the trip owner, never by the traveler. */
@@ -18,6 +20,7 @@ export interface GroupTrip {
   destination: string;
   start_date: string | null;
   end_date: string | null;
+  city_stops?: TripCityStop[];
   cover_image_path?: string | null;
   cover_photo_attribution?: CoverAttribution | null;
   cover_mode?: CoverMode | null;
@@ -36,6 +39,9 @@ export interface ActivitySuggestion {
   title: string;
   notes: string;
   scheduled_date: string | null;
+  city?: string | null;
+  scheduled_start_time?: string | null;
+  scheduled_end_time?: string | null;
   source_url: string | null;
   menu_url?: string | null;
   location: string | null;
@@ -70,6 +76,9 @@ export interface NewActivity {
   priceQualifier?: PriceQualifier;
   duration?: string;
   scheduledDate?: string;
+  city?: string;
+  scheduledStartTime?: string;
+  scheduledEndTime?: string;
   imagePath?: string | null;
   photoAttribution?: PhotoAttribution | null;
   notes?: string;

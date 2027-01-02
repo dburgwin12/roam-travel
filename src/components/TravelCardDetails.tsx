@@ -9,6 +9,8 @@ export default function TravelCardDetails({title,location,notes,duration,date}:P
   const dialog=useRef<HTMLDialogElement>(null);
   const heading=useId();
   const text=notes?.trim();
+  // A concise card with no additional notes does not need an extra action.
+  if(!text&&title.length<=40&&(location?.length??0)<=60&&(duration?.length??0)<=40)return null;
   return <div className="travel-card-details">
     {text&&<p className="travel-notes travel-notes-preview">{text}</p>}
     <button type="button" className="travel-detail-trigger" onClick={()=>dialog.current?.showModal()} aria-label={(text?'Read more about ':'View details for ')+title}>{text?'Read more':'View details'} <ArrowUpRight size={14} aria-hidden/></button>

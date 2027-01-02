@@ -31,6 +31,20 @@ begin
     '2027-06-11','09:15','2027-06-11','15:45','2',false,'TEST42')<>flight
   then raise exception 'FAIL flight save';end if;
   if public.roam_my_flight_confirmation(trip,flight) is distinct from 'TEST42' then raise exception 'FAIL own private code';end if;
+  -- Imported airport details participate in the same transaction as the private code.
+  perform public.roam_save_flight_details(flight,trip,'arrival','Test Airline','AA123','DFW','CTG',
+    '2027-06-11','09:15','2027-06-11','15:45','2','D','2','D22','A10',false,'TEST42');
+  snap:=public.roam_flight_board_snapshot(trip);
+  if snap->'flights'->0->>'departure_gate' is distinct from 'D22' or snap->'flights'->0->>'arrival_terminal' is distinct from '2' or snap::text like '%TEST42%' then
+    raise exception 'FAIL imported gate and terminal snapshot';end if;
+  denied:=false;
+  begin
+    perform public.roam_save_flight_details(flight,trip,'arrival','Test Airline','AA123','DFW','CTG',
+      '2027-06-11','09:15','2027-06-11','15:45','2','D','2','bad@email.invalid','A10',true,'TEST99');
+  exception when check_violation then denied:=true;end;
+  if not denied or public.roam_my_flight_confirmation(trip,flight) is distinct from 'TEST42'
+    or exists(select 1 from public.trip_flights where id=flight and share_with_group) then raise exception 'FAIL invalid gate resulted in partial save';end if;
+
   denied:=false;
   begin perform 1 from roam_private.trip_flight_confirmations;
   exception when insufficient_privilege then denied:=true;end;
@@ -81,6 +95,13 @@ begin
   begin perform public.roam_save_flight(flight,trip,'arrival','Wrong owner','AA123','DFW','CTG','2027-06-11','09:15','2027-06-11','15:45','2',true,'TEST00');
   exception when insufficient_privilege then denied:=true;end;
   if not denied then raise exception 'FAIL organizer RPC altered another flight';end if;
+  denied:=false;
+  begin
+    perform public.roam_save_flight_details(flight,trip,'arrival','Wrong owner','AA123','DFW','CTG',
+      '2027-06-11','09:15','2027-06-11','15:45','2','D','2','D22','A10',true,'TEST00');
+  exception when insufficient_privilege then denied:=true;end;
+  if not denied then raise exception 'FAIL organizer imported details into another flight';end if;
+
 
   perform set_config('request.jwt.claims',jsonb_build_object('sub',outsider_id,'role','authenticated')::text,true);
   if public.roam_flight_board_snapshot(trip) is not null or exists(select 1 from public.trip_flights f where f.trip_id=trip)then raise exception 'FAIL outsider board read';end if;

@@ -20,10 +20,12 @@ export async function getOwnFlightCode(client:SupabaseClient,tripId:string,fligh
 }
 export async function saveFlight(client:SupabaseClient,tripId:string,draft:FlightDraft):Promise<void>{
   const f=validateFlightDraft(draft);
-  const {error}=await client.rpc('roam_save_flight',{
+  const {error}=await client.rpc('roam_save_flight_details',{
     p_id:f.id,p_trip_id:tripId,p_direction:f.direction,p_airline:f.airline,p_flight_number:f.flightNumber,
     p_origin_iata:f.origin,p_destination_iata:f.destination,p_departure_date:f.departureDate,p_departure_time:f.departureTime,
     p_arrival_date:f.arrivalDate,p_arrival_time:f.arrivalTime,p_terminal:f.terminal||null,
+    p_departure_terminal:f.departureTerminal||null,p_arrival_terminal:f.arrivalTerminal||null,
+    p_departure_gate:f.departureGate||null,p_arrival_gate:f.arrivalGate||null,
     p_share_with_group:f.share,p_confirmation_code:f.confirmationCode||null,
   });
   // Do not expose raw DB error messages: validation errors can include bound

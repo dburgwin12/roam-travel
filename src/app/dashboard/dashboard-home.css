@@ -165,3 +165,14 @@
 .roam-home .rh-hero-credit{max-width:min(48%,420px);line-height:1.4;overflow-wrap:anywhere}
 .roam-home .rh-use-title{align-self:flex-start;background:none;border:0;color:var(--rh-teal);font:inherit;font-weight:700;font-size:11px;text-decoration:underline;padding:0;cursor:pointer}
 .roam-home .rh-use-title:disabled{opacity:.5;cursor:not-allowed}
+
+/* Avoid iOS input zoom and keep dashboard controls comfortable on phones. */
+@media(max-width:720px){
+  .roam-home .rh-create input,.roam-home .rh-date-row input{font-size:16px}
+  .roam-home .rh-primary,.roam-home .rh-secondary{min-height:44px}
+}
+@media(max-width:390px){
+  .roam-home .rh-shell{padding-inline:12px}
+  .roam-home .rh-create{padding:18px}
+}
+@media(max-width:1024px){.roam-home .rh-create input,.roam-home .rh-date-row input{font-size:16px}}

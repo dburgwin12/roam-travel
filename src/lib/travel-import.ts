@@ -5,6 +5,8 @@
  * Never send Airbnb reservation URLs (or raw confirmation text) to an importer,
  * logs, analytics, or trip storage; keep only the fields the traveler reviews.
  */
+import type { AccommodationType } from '@/types/accommodations';
+
 export type TravelUrlKind = 'airbnb-listing' | 'airbnb-reservation' | 'public' | 'invalid';
 
 export interface TravelUrlClassification {
@@ -14,6 +16,7 @@ export interface TravelUrlClassification {
 
 export interface TravelParseContext {
   kind?: 'stay' | 'activity';
+  accommodationType?: AccommodationType;
   tripStartDate?: string | null;
   tripEndDate?: string | null;
   year?: number;
@@ -22,6 +25,9 @@ export interface TravelParseContext {
 
 export interface TravelDetails {
   name?: string;
+  accommodationType?: AccommodationType;
+  roomCount?: number;
+  city?: string;
   location?: string;
   price?: number;
   currency?: string;
@@ -116,6 +122,58 @@ export function classifyTravelUrl(raw: string): TravelUrlClassification {
   return { kind: 'public', url: parsed.toString() };
 }
 
+/** Stay-specific link validation. No hotel, booking or Airbnb URL is fetched by
+ * Roam. Only known public property paths, or a manually entered independent
+ * hotel's HTTPS homepage, can be shared. Private reservation URLs and codes
+ * are never returned. */
+export type AccommodationLinkKind='airbnb-listing'|'hotel-listing'|'website'|'private-reservation'|'invalid';
+export interface AccommodationLink {kind:AccommodationLinkKind;url?:string}
+const HOTEL_LINK_PATTERNS:ReadonlyArray<{hosts:readonly string[];path:RegExp}>=[
+  {hosts:['booking.com','www.booking.com'],path:/^\/hotel\/[a-z]{2}\/[a-z0-9][a-z0-9._-]{0,180}\.html$/i},
+  {hosts:['marriott.com','www.marriott.com'],path:/^\/[a-z]{2}(?:-[a-z]{2})?\/hotels\/[a-z0-9][a-z0-9-]{2,180}\/overview\/?$/i},
+  {hosts:['hilton.com','www.hilton.com'],path:/^\/[a-z]{2}(?:-[a-z]{2})?\/hotels\/[a-z0-9][a-z0-9-]{2,180}\/?$/i},
+  {hosts:['hyatt.com','www.hyatt.com'],path:/^\/[a-z]{2}(?:-[a-z]{2})?\/hotel\/[a-z0-9-]{2,60}\/[a-z0-9][a-z0-9-]{2,180}\/[a-z0-9-]{2,20}\/?$/i},
+  {hosts:['ihg.com','www.ihg.com'],path:/^\/[a-z0-9-]{2,60}\/hotels\/[a-z]{2}\/[a-z]{2}\/[a-z0-9-]{2,100}\/[a-z0-9-]{2,20}\/hoteldetail\/?$/i},
+  {hosts:['expedia.com','www.expedia.com','hotels.com','www.hotels.com'],path:/^\/[a-z0-9][a-z0-9.-]{1,200}\.h[0-9]{1,20}\.hotel-information\/?$/i},
+  {hosts:['hotels.com','www.hotels.com'],path:/^\/ho[0-9]{1,20}(?:\/[a-z0-9][a-z0-9-]{1,180})?\/?$/i},
+  {hosts:['www.trip.com','us.trip.com','trip.com'],path:/^\/hotels\/[a-z0-9-]{2,100}-hotel-detail-[0-9]{1,20}(?:\/[a-z0-9][a-z0-9-]{1,180})?\/?$/i},
+  {hosts:['agoda.com','www.agoda.com'],path:/^\/[a-z0-9][a-z0-9-]{1,180}\/hotel\/[a-z0-9][a-z0-9-]{1,180}\.html$/i},
+];
+const PRIVATE_STAY_PATH=/(?:^|\/)(?:bookings?|reservation(?:s|[-_]?details|[-_]?confirmation)?|confirmations?|confirm[-_]?booking|booking[-_]?details|booking[-_]?confirmation|my[-_]?bookings|my[-_]?trips|manage[-_]?(?:booking|reservation)|itinerar(?:y|ies)|receipts?|account|login|signin|sign-in|checkout|voucher|access[-_]?token|secret|invite[-_]?token)(?:[/._-]|$)/i;
+const PRIVATE_STAY_PARAMETER=/(?:token|secret|password|auth|session|email|phone|reservation|confirmation|signature|credential|itinerary|(?:^|[_-])pin(?:$|[_-])|(?:^|[_-])(?:booking|access|invite)[_-]?(?:id|code|key|number)(?:$|[_-]))/i;
+export function classifyAccommodationUrl(raw:string|null|undefined,allowIndependentHomepage=true):AccommodationLink {
+  if(!raw?.trim())return {kind:'invalid'};
+  const clean=raw.trim();
+  const generic=classifyTravelUrl(clean);
+  if(generic.kind==='airbnb-listing')return {kind:'airbnb-listing',url:generic.url};
+  if(generic.kind==='airbnb-reservation')return {kind:'private-reservation'};
+  if(clean.length>2048||/[\x00-\x20\x7f\\]/.test(clean))return {kind:'invalid'};
+  try{
+    const url=new URL(clean);
+    if(url.protocol!=='https:'||url.username||url.password||url.port||url.hostname.endsWith('.')||
+       !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(url.hostname)||
+       /(?:^|\.)(?:localhost|local|internal|lan|home|test|invalid|example)$/i.test(url.hostname)||
+       /(?:^|\.)(?:localhost|localdomain|localtest)(?:\.|$)/i.test(url.hostname))return {kind:'invalid'};
+    const decoded=decodeURIComponent(url.pathname);
+    if(PRIVATE_STAY_PATH.test(decoded)||[...url.searchParams.keys()].some(key=>PRIVATE_STAY_PARAMETER.test(key))||PRIVATE_STAY_PARAMETER.test(url.hash))return {kind:'private-reservation'};
+    // Public listings require a literal known path, not a normalized traversal,
+    // percent-encoded path or URL containing credentials/tracking parameters.
+    if(generic.kind!=='public'||!generic.url||url.pathname.includes('%')||
+      /(?:^|\/)\.{1,2}(?:\/|$)/.test(clean.split(/[?#]/)[0]))return {kind:'invalid'};
+    if(HOTEL_LINK_PATTERNS.some(pattern=>pattern.hosts.includes(url.hostname)&&pattern.path.test(url.pathname)))return {kind:'hotel-listing',url:generic.url};
+    const knownVendor=HOTEL_LINK_PATTERNS.some(pattern=>pattern.hosts.includes(url.hostname))||/airbnb|abnb\.me/i.test(url.hostname)||/(?:^|\.)(?:booking|marriott|hilton|hyatt|ihg|expedia|hotels|trip|agoda)\.com$/i.test(url.hostname);
+    const privateHost=/^(?:secure|account|auth|login|bookings?|reservations?|confirmation|checkout|admin|private)\./i.test(url.hostname);
+    if(allowIndependentHomepage&&!knownVendor&&!privateHost&&url.pathname==='/'&&!url.search&&!url.hash&&!/[?#]/.test(clean))return {kind:'website',url:url.origin+'/'};
+    return {kind:'invalid'};
+  }catch{return {kind:'invalid'};}
+}
+export function safeAccommodationListingUrl(raw:string|null|undefined,type:AccommodationType):string|null {
+  const link=classifyAccommodationUrl(raw);
+  if(type==='airbnb')return link.kind==='airbnb-listing'?link.url??null:null;
+  if(type==='hotel'||type==='other')return link.kind==='hotel-listing'||link.kind==='website'?link.url??null:null;
+  return null;
+}
+
 /** Public menu pages/PDFs are explicitly shared by the traveler. Never fetch
  * them server-side. Preserve ordinary menu IDs and language/anchor options,
  * but reject credential-like parameters and remove common marketing trackers. */
@@ -186,7 +244,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   'US$':'USD','CA$':'CAD','C$':'CAD','AU$':'AUD','A$':'AUD','NZ$':'NZD',
   'MX$':'MXN','R$':'BRL','€':'EUR','£':'GBP','₹':'INR','₩':'KRW',
 };
-const SECRET = /https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:password|passcode|door\s*(?:code|pin)|entry\s*(?:code|pin)|access\s*(?:code|token|pin)|confirmation\s*(?:code|number)|booking\s*(?:reference|number|code|confirmation)|reservation\s*(?:code|number|confirmation)|lockbox|one[- ]time\s*code|otp|pin\s*[:#-]?\s*\d{3,}|payment\s*card|credit\s*card|api\s*key)\b/i;
+const SECRET = /https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:password|passcode|door\s*(?:code|pin)|entry\s*(?:code|pin)|access\s*(?:code|token|pin)|confirmation\s*(?:code|number|id|no\.?|#)|booking\s*(?:reference|number|code|confirmation|id|no\.?|#)|reservation\s*(?:code|number|confirmation|id|no\.?|#)|(?:itinerary|trip)\s*(?:number|id|reference|code|no\.?|#)|pin\s*code|lockbox|one[- ]time\s*code|otp|pin\s*[:#-]?\s*\d{3,}|payment\s*card|credit\s*card|api\s*key)\b/i;
 
 function normalizedLabel(raw: string): string {
   return raw.trim().toLowerCase().replace(/[–—]/g, '-').replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
@@ -578,8 +636,224 @@ export function activityImportLines(textValue:string):string[]{
   return normalized;
 }
 
+/** Hotel confirmations have different semantics from entire-home listings:
+ * rooms booked and booked travelers are not bedrooms or maximum capacity.
+ * Read only labeled and strongly anchored confirmation facts, never notes,
+ * itinerary/confirmation numbers, payment credentials, or traveler names. */
+type HotelKey='name'|'address'|'city'|'checkIn'|'checkOut'|'checkInTime'|'checkOutTime'|'roomCount'|'bookedGuests'|'adults'|'children'|'beds'|'bedrooms'|'bathrooms'|'total'|'currency'|'ignore';
+const HOTEL_LABELS:Record<string,HotelKey>={
+  'hotel':'name','hotel name':'name','hotel property':'name','property':'name','property name':'name','accommodation':'name','accommodation name':'name','resort name':'name',
+  'hotel address':'address','property address':'address','accommodation address':'address','address':'address','hotel location':'address','property location':'address','location':'address',
+  'city':'city','hotel city':'city','destination city':'city','property city':'city',
+  'check-in':'checkIn','check in':'checkIn','checkin':'checkIn','check-in date':'checkIn','check in date':'checkIn','arrival':'checkIn','arrival date':'checkIn',
+  'check-out':'checkOut','check out':'checkOut','checkout':'checkOut','check-out date':'checkOut','check out date':'checkOut','checkout date':'checkOut','departure':'checkOut','departure date':'checkOut',
+  'check-in time':'checkInTime','check in time':'checkInTime','arrival time':'checkInTime',
+  'check-out time':'checkOutTime','check out time':'checkOutTime','checkout time':'checkOutTime','departure time':'checkOutTime',
+  'rooms':'roomCount','room(s)':'roomCount','number of room(s)':'roomCount','number of rooms':'roomCount','room count':'roomCount','rooms booked':'roomCount','rooms reserved':'roomCount','booked rooms':'roomCount','total rooms':'roomCount',
+  'guests':'bookedGuests','guest count':'bookedGuests','number of guests':'bookedGuests','booked guests':'bookedGuests','guests booked':'bookedGuests','total guests':'bookedGuests','occupancy booked':'bookedGuests','travelers':'bookedGuests',
+  'adults':'adults','number of adults':'adults','children':'children','number of children':'children',
+  'beds':'beds','number of beds':'beds','bed count':'beds','bedrooms':'bedrooms','number of bedrooms':'bedrooms','bathrooms':'bathrooms','number of bathrooms':'bathrooms','baths':'bathrooms',
+  'total':'total','total price':'total','total cost':'total','total amount':'total','grand total':'total','booking total':'total','reservation total':'total','total stay price':'total','total for stay':'total','total including taxes':'total','total incl. taxes':'total','total including taxes and fees':'total','total incl. taxes and fees':'total','total price including taxes and fees':'total','total price (including taxes and fees)':'total',
+  'currency':'currency','price currency':'currency','booking currency':'currency','total currency':'currency',
+  'name':'ignore','guest name':'ignore','guest names':'ignore','primary guest':'ignore','lead guest':'ignore','traveler name':'ignore','travelers names':'ignore','booked by':'ignore',
+  'guest address':'ignore','billing address':'ignore','customer address':'ignore','phone':'ignore','telephone':'ignore','email':'ignore','contact':'ignore','hotel phone':'ignore',
+  'booking confirmation':'ignore','hotel booking confirmation':'ignore','hotel reservation confirmation':'ignore','reservation confirmation':'ignore','reservation details':'ignore','booking details':'ignore','your booking details':'ignore','your reservation':'ignore',
+  'confirmation number':'ignore','confirmation code':'ignore','reservation number':'ignore','reservation code':'ignore','booking reference':'ignore','booking number':'ignore','booking id':'ignore','itinerary number':'ignore','itinerary id':'ignore','pin':'ignore','pin code':'ignore',
+  'price':'ignore','amount paid':'ignore','total paid':'ignore','paid today':'ignore','pay at property':'ignore','payment details':'ignore','balance due':'ignore','amount due':'ignore','deposit':'ignore','subtotal':'ignore','taxes':'ignore','fees':'ignore','room rate':'ignore','nightly rate':'ignore','price per night':'ignore',
+  'room type':'ignore','room':'ignore','nights':'ignore','number of nights':'ignore','special requests':'ignore','notes':'ignore','check-in instructions':'ignore','check in instructions':'ignore','description':'ignore',
+  'max guests':'ignore','guest capacity':'ignore','maximum occupancy':'ignore','room capacity':'ignore',
+};
+const HOTEL_INLINE_LABEL=/^((?:hotel name|hotel address|property name|property address|accommodation name|accommodation address|destination city|hotel city|arrival date|departure date|check[- ]?in(?: date| time)?|check[- ]?out(?: date| time)?|checkout(?: date| time)?|number of rooms|rooms booked|rooms reserved|rooms|number of guests|guest count|booked guests|guests|adults|children|grand total|booking total|reservation total|total stay price|total price|total cost|total amount|total(?: including taxes and fees)?|currency)(?:\s*\([A-Z]{3}\))?)\s+(.+)$/i;
+function readHotelLabel(raw:string):{key?:HotelKey;value?:string;currency?:string;label?:string}{
+  const line=raw.replace(/^\s*[•*]\s*/,'').trim();
+  const separated=/^([^:]{1,65}?)(?:\s*:\s*|\s+[–—-]\s+)(.*)$/.exec(line);
+  const inline=!separated?HOTEL_INLINE_LABEL.exec(line):null;
+  const match=separated??inline;
+  const label=normalizedLabel(match?.[1]??line);
+  const tagged=/^(.*?)\s*\(([a-z]{3})\)$/.exec(label);
+  const normalized=tagged?tagged[1]:label;
+  const key=Object.hasOwn(HOTEL_LABELS,normalized)?HOTEL_LABELS[normalized]:undefined;
+  return key?{key,value:match?.[2].trim(),currency:tagged?currencyCode(tagged[2]):undefined,label:normalized}:{};
+}
+const HOTEL_CONFIRMATION_HEADER=/^(?:hotel (?:reservation|booking)(?: confirmation| confirmed)?|(?:booking|reservation) confirmation|booking confirmed|your booking is confirmed|your stay is confirmed|your booking details|hotel confirmation)(?:[.!])?$/i;
+function hotelEvidence(lines:string[]):boolean{
+  const front=lines.slice(0,35);
+  if(front.some(line=>/^(?:hotel (?:name|address|booking confirmation|reservation confirmation)|hotel confirmation|hotel (?:booking|reservation) confirmed)(?:\s*[:–—-]|\s*$)/i.test(line)))return true;
+  // A general confirmation header alone could be an Airbnb or flight. Require
+  // an actual explicit hotel title/provider anchor alongside hotel date labels.
+  const reservation=front.some(line=>HOTEL_CONFIRMATION_HEADER.test(line));
+  const hotelAnchor=front.some(line=>/^(?:booking\.com|hotels\.com|hotel reservation|hotel booking)$/i.test(line)||
+    /\b(?:hotel|inn|resort|suites|guesthouse|marriott|hilton|hyatt|intercontinental|holiday inn)\b/i.test(line)&&!SECRET.test(line)&&!/^hotel in\b/i.test(line));
+  const stayDates=front.some(line=>readHotelLabel(line).key==='checkIn')&&front.some(line=>readHotelLabel(line).key==='checkOut');
+  return reservation&&hotelAnchor&&stayDates&&!front.some(line=>/^airbnb\b|^your trip overview\s*-\s*airbnb/i.test(line));
+}
+export function hasHotelConfirmationEvidence(text:string):boolean{
+  return hotelEvidence(text.slice(0,32_000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean));
+}
+function hotelName(value:string):string|undefined{
+  const name=safeText(value,200);
+  if(!name||!/[\p{L}]/u.test(name)||/^(?:booking\.com|hotels\.com|expedia|airbnb|agoda|trip\.com|hotel|property|accommodation|reservation|booking|thank you|welcome|your)\b(?:\s*(?:confirmation|confirmed|details|booking|reservation|is confirmed|overview))?$/i.test(name)||
+    /\b(?:confirmation|reservation number|booking number|guest name|payment|card ending|PIN|passport|voucher|receipt|billing)\b/i.test(name))return undefined;
+  return name;
+}
+function hotelAddress(value:string):string|undefined{
+  const address=safeText(value,280);
+  if(!address||!/[\p{L}]/u.test(address)||/^(?:guest|billing|payment|phone|telephone|reservation|confirmation|check[- ]?in|check[- ]?out|map|copy|directions|view|open|show)\b/i.test(address)||
+    /(?:\+\d{7,}|\b(?:guest name|billing|payment|credit card|passport|voucher)\b)/i.test(address))return undefined;
+  return address;
+}
+function hotelGuestCount(raw:string):number|undefined{
+  const value=raw.trim();
+  const integer=/^(\d{1,3})(?:\s*(?:guests?|travelers?|travellers?|persons?|people))?$/i.exec(value);
+  if(integer){const n=Number(integer[1]);return n>=1&&n<=200?n:undefined;}
+  const adults=/^(\d{1,3})\s+adults?(?:\s*(?:[,·+&;]|and)\s*(\d{1,3})\s+(?:children|child|kids?))?$/i.exec(value);
+  if(adults){
+    const n=Number(adults[1])+Number(adults[2]??0);
+    return n>=1&&n<=200?n:undefined;
+  }
+  return undefined;
+}
+function hotelRoomCount(raw:string):number|undefined{
+  const match=/^(\d{1,3})(?:\s+rooms?)?$/i.exec(raw.trim());
+  const n=match?Number(match[1]):NaN;
+  return Number.isInteger(n)&&n>=1&&n<=200?n:undefined;
+}
+function hotelAdultChild(raw:string,kind:'adults'|'children'):number|undefined{
+  const match=new RegExp('^(\\d{1,3})(?:\\s+'+(kind==='adults'?'adults?':'(?:children|child|kids?)')+')?$','i').exec(raw.trim());
+  const n=match?Number(match[1]):NaN;
+  return Number.isInteger(n)&&n>=0&&n<=200?n:undefined;
+}
+const HOTEL_TIME='(?:\\d{1,2}:\\d{2}(?:\\s*(?:am|pm))?|\\d{1,2}\\s*(?:am|pm))';
+function hotelDateAndTime(raw:string,kind:'checkIn'|'checkOut',context:TravelParseContext):{date?:string;time?:string}{
+  const value=raw.trim().replace(/\s*\(local time\)\s*$/i,'');
+  const only=new RegExp('^(?:(from|after|until|before|by|at)\\s+)?('+HOTEL_TIME+')$','i').exec(value);
+  if(only){
+    const qualifier=only[1]?.toLowerCase();
+    const usable=!qualifier||qualifier==='at'||(kind==='checkIn'&&['from','after'].includes(qualifier))||(kind==='checkOut'&&['until','before','by'].includes(qualifier));
+    return {time:usable?parseTime(only[2]):undefined};
+  }
+  const range=new RegExp('(?:\\s+|\\s*\\()('+HOTEL_TIME+')\\s*(?:-|–|—|to)\\s*('+HOTEL_TIME+')\\)?$','i').exec(value);
+  if(range){return {date:parseDate(value.slice(0,range.index).trim().replace(/,$/,''),context)};}
+  const single=new RegExp('(?:\\s*\\(\\s*|\\s*,?\\s+)(?:(from|after|until|before|by|at)\\s+)?('+HOTEL_TIME+')\\)?$','i').exec(value);
+  if(single){
+    const qualifier=single[1]?.toLowerCase();
+    const usable=!qualifier||qualifier==='at'||(kind==='checkIn'&&['from','after'].includes(qualifier))||(kind==='checkOut'&&['until','before','by'].includes(qualifier));
+    const datePart=value.slice(0,single.index).trim().replace(/,$/,'');
+    return {date:datePart?parseDate(datePart,context):undefined,time:usable?parseTime(single[2]):undefined};
+  }
+  const parts=dateParts(value);
+  return {date:parseDate(value,context),time:parts.time};
+}
+function hotelTotal(value:string,taggedCurrency?:string):ParsedPrice|undefined{
+  // Only a stated whole-stay total; never infer taxes, partial payments,
+  // nightly/room rates, converted estimates, or amounts due.
+  if(/\b(?:per night|per room|per person|deposit|balance|remaining|excluding|excludes|not included|approx(?:imately)?|estimated|estimated exchange)\b/i.test(value))return undefined;
+  const cleaned=value.trim().replace(/\s*\((?:includes?|including|incl\.?)\s+(?:all\s+)?taxes(?:\s+and\s+(?:fees|charges))?\)\s*$/i,'');
+  return parsePrice(cleaned,taggedCurrency);
+}
+/** Hotel-aware parsing intentionally emits only whitelisted fields. */
+function parseHotelTravelDetails(text:string,context:TravelParseContext):TravelDetails{
+  const lines=text.slice(0,32_000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const result:TravelDetails={accommodationType:'hotel'};
+  const values:Partial<Record<'name'|'location'|'city'|'checkIn'|'checkOut'|'checkInTime'|'checkOutTime',string[]>>={};
+  const numbers:Partial<Record<'roomCount'|'bookedGuests'|'beds'|'bedrooms'|'bathrooms'|'adults'|'children',number[]>>={};
+  const totals:ParsedPrice[]=[];const currencies:string[]=[];
+  const put=(key:keyof typeof values,value:string|undefined)=>{if(value)(values[key]??=[]).push(value);};
+  const add=(key:keyof typeof numbers,value:number|undefined)=>{if(value!==undefined)(numbers[key]??=[]).push(value);};
+  const nameCandidates:string[]=[];const nativeAddresses:string[]=[];
+  const explicitHotel=hotelEvidence(lines)||context.accommodationType==='hotel';
+  const inGuestSection=(index:number)=>lines.slice(Math.max(index-6,0),index).some(line=>/^(?:guest information|guest details|traveler information|traveler details|billing details|billing information|payment details|primary guest|customer details)\b/i.test(line));
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    // A common Booking.com print layout: two column heading, two date lines.
+    if(/^check[- ]?in\s+(?:[|·]\s*)?check[- ]?out$/i.test(line)){
+      const dates=lines[i+1]??'';
+      const pair=/^(.+?)\s+(?=(?:sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\s*,?\s+)(.+)$/i.exec(dates)??/^(\d{4}-\d{2}-\d{2})\s+(\d{4}-\d{2}-\d{2})$/.exec(dates)??/^([a-z]{3,9}\s+\d{1,2},?\s+\d{4})\s+([a-z]{3,9}\s+\d{1,2},?\s+\d{4})$/i.exec(dates)??/^(\d{1,2}\s+[a-z]{3,9}\s+\d{4})\s+(\d{1,2}\s+[a-z]{3,9}\s+\d{4})$/i.exec(dates);
+      if(pair){const a=hotelDateAndTime(pair[1],'checkIn',context),b=hotelDateAndTime(pair[2],'checkOut',context);put('checkIn',a.date);put('checkOut',b.date);put('checkInTime',a.time);put('checkOutTime',b.time);i++;
+        const timePair=new RegExp('^('+HOTEL_TIME+')\\s+('+HOTEL_TIME+')$','i').exec(lines[i+1]??'');
+        if(timePair){put('checkInTime',parseTime(timePair[1]));put('checkOutTime',parseTime(timePair[2]));i++;}
+      }continue;
+    }
+    const label=readHotelLabel(line);
+    if(label.key){
+      if(label.key==='ignore')continue;
+      const next=lines[i+1];const hasNext=!label.value&&Boolean(next&&!readHotelLabel(next).key);
+      const value=label.value||(hasNext?next:'');if(!value)continue;
+      const labelIndex=i;if(hasNext)i++;
+      switch(label.key){
+        case 'name':if(!inGuestSection(labelIndex))put('name',hotelName(value));break;
+        case 'city':if(!inGuestSection(labelIndex))put('city',safeText(value,120));break;
+        case 'address':{
+          if((label.label==='address'||label.label==='location')&&inGuestSection(labelIndex))break;
+          const address=hotelAddress(value);if(!address)break;
+          // Join a clearly geographic second address line, not nearby guest
+          // details, private references, review prose, or phone numbers.
+          const continuation=lines[i+1];
+          const more=!readHotelLabel(continuation??'').key&&continuation&&hotelAddress(continuation)&&/[,]|\b\d{4,6}(?:-\d{4})?\b/.test(continuation)&&!/[€£$]|^\s*\+?\d[\d ()-]{7,}$|\b(?:reference|confirmation|booking|reservation|pin|phone)\b/i.test(continuation)?continuation:undefined;
+          const full=more&&address.length+more.length+2<=280?address+', '+more:address;
+          put('location',full);if(more)i++;
+          break;
+        }
+        case 'checkIn':case 'checkOut':{
+          const found=hotelDateAndTime(value,label.key,context),timeKey=label.key==='checkIn'?'checkInTime':'checkOutTime';
+          put(label.key,found.date);put(timeKey,found.time);
+          if(!found.time&&lines[i+1]&&!readHotelLabel(lines[i+1]).key){
+            const separate=hotelDateAndTime(lines[i+1],label.key,context);
+            if(separate.time&&!separate.date){put(timeKey,separate.time);i++;}
+          }break;
+        }
+        case 'checkInTime':case 'checkOutTime':{
+          const found=hotelDateAndTime(value,label.key==='checkInTime'?'checkIn':'checkOut',context);put(label.key,found.time);break;
+        }
+        case 'roomCount':add('roomCount',hotelRoomCount(value));break;
+        case 'bookedGuests':add('bookedGuests',hotelGuestCount(value));break;
+        case 'adults':case 'children':add(label.key,hotelAdultChild(value,label.key));break;
+        case 'beds':case 'bedrooms':case 'bathrooms':add(label.key,numericFact(value,label.key));break;
+        case 'total':{const amount=hotelTotal(value,label.currency);if(amount)totals.push(amount);break;}
+        case 'currency':{const currency=currencyCode(value);if(currency)currencies.push(currency);break;}
+      }
+      continue;
+    }
+    // Booking overview summary rows can explicitly state rooms and nights.
+    // Require the complete row shape, not room numbers or room type names.
+    const summary=/^(\d{1,3})\s+rooms?(?:\s*[,·|+]\s*\d{1,3}\s+nights?)?(?:\s*[,·|+]\s*(\d{1,3}\s+(?:guests?|adults?)(?:\s*[,·+&]\s*\d{1,3}\s+(?:children|child))?))?$/i.exec(line);
+    if(summary){add('roomCount',hotelRoomCount(summary[1]));if(summary[2])add('bookedGuests',hotelGuestCount(summary[2]));continue;}
+    const occupancy=/^(\d{1,3}\s+adults?\s*[,·+&]\s*\d{1,3}\s+(?:child|children))$/i.exec(line);
+    if(occupancy){add('bookedGuests',hotelGuestCount(occupancy[1]));continue;}
+    // A native, unlabeled hotel property heading directly before its address,
+    // with a confirmation/date anchor nearby. Restrict to property words or
+    // an explicit provider confirmation context; no arbitrary first line.
+    if(explicitHotel&&i<24&&!inGuestSection(i)&&/\b(?:hotel|inn|resort|suites|guesthouse|lodge|marriott|hilton|hyatt|intercontinental)\b/i.test(line)){
+      const name=hotelName(line);
+      const around=lines.slice(Math.max(0,i-8),i+12);
+      const nearbyAddress=lines.slice(i+1,i+4).some(x=>readHotelLabel(x).key==='address'||nativeAddress(x));
+      if(name&&nearbyAddress&&around.some(x=>HOTEL_CONFIRMATION_HEADER.test(x)||readHotelLabel(x).key==='checkIn'))nameCandidates.push(name);
+      if(name&&nativeAddress(lines[i+1]??'')&&!inGuestSection(i+1))nativeAddresses.push(lines[i+1]);
+    }
+  }
+  for(const key of ['name','location','city','checkIn','checkOut','checkInTime','checkOutTime'] as const){const value=unique(values[key]??[]);if(value)result[key]=value;}
+  if(!values.name?.length){const name=unique(nameCandidates);if(name)result.name=name;}
+  if(!values.location?.length){const address=unique(nativeAddresses);if(address)result.location=address;}
+  for(const key of ['roomCount','beds','bedrooms','bathrooms'] as const){const value=unique(numbers[key]??[]);if(value!==undefined)result[key]=value;}
+  const guests=[...(numbers.bookedGuests??[])];
+  const adults=unique(numbers.adults??[]),children=unique(numbers.children??[]);
+  if(adults!==undefined&&children!==undefined&&adults+children>=1&&adults+children<=200)guests.push(adults+children);
+  const booked=unique(guests);if(booked!==undefined)result.bookedGuests=booked;
+  const currencyCandidates=[...currencies,...totals.flatMap(t=>t.currency?[t.currency]:[])];
+  const amount=unique(totals.map(t=>t.price)),code=unique(currencyCandidates);
+  if(amount!==undefined&&new Set(currencyCandidates).size<=1){
+    result.price=amount;
+    if(code)result.currency=code;
+    else if(context.expectedCurrency?.toUpperCase()==='USD'&&totals.length&&totals.every(t=>t.bareDollar)){result.currency='USD';result.currencyNeedsReview=true;}
+  }
+  else if(code)result.currency=code;
+  if(result.checkIn&&result.checkOut&&result.checkOut<=result.checkIn){delete result.checkIn;delete result.checkOut;}
+  return result;
+}
+
 /** Parse labeled and recognizable native page text locally; never retain raw confirmation text. */
 export function parseTravelDetails(text: string, context: TravelParseContext = {}): TravelDetails {
+  if(context.kind==='stay'&&(context.accommodationType==='hotel'||(!context.accommodationType&&hasHotelConfirmationEvidence(text))))return parseHotelTravelDetails(text,context);
   const lines = context.kind==='activity'?activityImportLines(text):text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const listingHeader=context.kind==='stay'?nativeListingHeader(lines):undefined;
   const strings: Partial<Record<keyof TravelDetails, string[]>> = {};
@@ -788,6 +1062,10 @@ export function parseTravelDetails(text: string, context: TravelParseContext = {
 /** Apply only an unambiguous amount/currency pair; never re-label an existing amount. */
 export function importedPricing(text: string, parsed: TravelDetails, kind: 'stay' | 'activity'): { price: string; currency: string; priceBasis: 'unspecified' | 'per_person' | 'total' } | null {
   if (parsed.price === undefined || !parsed.currency) return null;
+  if(kind==='stay'&&parsed.accommodationType==='hotel'){
+    const checked=parseHotelTravelDetails(text,{kind:'stay',accommodationType:'hotel',expectedCurrency:parsed.currency});
+    return checked.price===parsed.price&&checked.currency===parsed.currency?{price:String(parsed.price),currency:parsed.currency,priceBasis:'total'}:null;
+  }
   const lines = kind==='activity'?activityImportLines(text):text.slice(0, 32_000).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const matched: ('unspecified' | 'per_person' | 'total')[] = [];
   for (let index = 0; index < lines.length; index++) {
@@ -814,7 +1092,9 @@ export function importedPricing(text: string, parsed: TravelDetails, kind: 'stay
 
 /** Only an explicitly labeled maximum or a property-header guest fact can
  * populate capacity. Reservation/picker counts are not occupancy evidence. */
-export function importedStayCapacityDetails(text: string): CapacityDetails|undefined {
+export function importedStayCapacityDetails(text: string,accommodationType?:AccommodationType): CapacityDetails|undefined {
+  // Hotel booking guest counts and per-room capacity are not property capacity.
+  if(accommodationType==='hotel'||(!accommodationType&&hasHotelConfirmationEvidence(text)))return undefined;
   const lines=text.slice(0,32_000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
   const header=nativeListingHeader(lines);
   if(header?.conflicts.has('guests'))return undefined;

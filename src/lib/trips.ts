@@ -1,3 +1,4 @@
+import {normalizeActivitySchedule,type ActivityAttendee} from '@/lib/activity-schedule';
 import { safeRestaurantMenuUrl } from '@/lib/travel-import';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ActivitySuggestion, ActivityVote, GroupTrip, NewActivity, TripMember, VoteChoice } from '@/types/trips';
@@ -38,6 +39,7 @@ function activityFields(activity: NewActivity) {
   const menuUrl=safeRestaurantMenuUrl(activity.menuUrl);
   if(activity.menuUrl?.trim()&&!menuUrl)throw new Error('Enter a public HTTPS restaurant menu URL or leave it blank.');
   return {
+    ...normalizeActivitySchedule(activity.city,activity.scheduledDate,activity.scheduledStartTime,activity.scheduledEndTime),
     title: activity.title.trim(), notes: activity.notes ?? '',
     source_url: activity.sourceUrl || null, menu_url: menuUrl, location: activity.location || null,
     price_amount: activity.price ?? null, price_currency: activity.currency || 'USD', price_basis: activity.priceBasis || 'unspecified', price_qualifier: activity.priceQualifier || 'estimate',
@@ -107,4 +109,10 @@ export async function removeTripMember(client: SupabaseClient, tripId: string, u
   const { error } = await client.from('trip_members')
     .delete().eq('trip_id', tripId).eq('user_id', userId).select('user_id').single();
   if (error) throw error;
+}
+
+/** Only current trip members may request display names; no email addresses. */
+export async function getActivityRoster(client:SupabaseClient,tripId:string):Promise<ActivityAttendee[]> {
+ const {data,error}=await client.rpc('roam_money_roster',{p_trip_id:tripId});
+ if(error)throw error;return data??[];
 }

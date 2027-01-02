@@ -1,3 +1,5 @@
+export type AccommodationType = 'airbnb' | 'hotel' | 'other';
+
 export type AccommodationStatus = 'suggested' | 'confirmed' | 'rejected';
 
 export interface TripAccommodation {
@@ -5,6 +7,9 @@ export interface TripAccommodation {
   trip_id: string;
   added_by: string;
   name: string;
+  accommodation_type: AccommodationType;
+  room_count: number | null;
+  city?: string | null;
   listing_url: string | null;
   address: string | null;
   check_in: string | null;
@@ -26,6 +31,9 @@ export interface TripAccommodation {
 
 export interface NewAccommodation {
   name: string;
+  accommodationType?: AccommodationType;
+  roomCount?: number;
+  city?: string;
   listingUrl?: string;
   address?: string;
   checkIn?: string;

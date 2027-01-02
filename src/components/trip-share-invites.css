@@ -21,3 +21,4 @@
 .share-invite-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.55rem 0}
 .share-invite-actions button{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;margin:0!important}
 @media(max-width:460px){.share-invite-actions button,.share-invite-copy button{width:100%}}
+@media(max-width:650px){.share-invite-ready{padding:12px}.share-invite-copy input{font-size:16px}.share-invite-panel input[type=tel]{font-size:16px}}

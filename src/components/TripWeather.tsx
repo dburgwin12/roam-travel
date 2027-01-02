@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { CalendarDays, Cloud, CloudFog, CloudLightning, CloudRain, CloudSun, Droplets, MapPin, Moon, RefreshCw, Snowflake, Sun, Thermometer, CloudSunRain } from 'lucide-react';
 import { loadTripWeather, weatherCondition, weatherTripDays, type WeatherResult, type WeatherIconKind } from '@/lib/trip-weather';
+
+import { weatherPanelAfterSwipe, type WeatherPanel } from '@/lib/weather-swipe';
 
 interface TripWeatherProps {
   destination: string;
@@ -42,6 +44,22 @@ export default function TripWeather({ destination, startDate, endDate }: TripWea
   const [resolvedDestination, setResolvedDestination] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [selection,setSelection] = useState<{destination:string;panel:WeatherPanel}>({destination,panel:'today'});
+  const activePanel=selection.destination===destination?selection.panel:'today';
+  const panelId=useId();
+  const gesture=useRef<{id:number;x:number;y:number}|null>(null);
+  const selectPanel=(panel:WeatherPanel)=>setSelection({destination,panel});
+  function startSwipe(e:PointerEvent<HTMLDivElement>){
+    if(e.pointerType!=='touch'||!e.isPrimary||!window.matchMedia('(max-width:1024px)').matches)return;
+    gesture.current={id:e.pointerId,x:e.clientX,y:e.clientY};
+  }
+  function finishSwipe(e:PointerEvent<HTMLDivElement>){
+    const start=gesture.current;
+    if(!start||start.id!==e.pointerId)return;
+    gesture.current=null;
+    if(!window.matchMedia('(max-width:1024px)').matches)return;
+    selectPanel(weatherPanelAfterSwipe(activePanel,e.clientX-start.x,e.clientY-start.y));
+  }
   const currentResult = resolvedDestination === destination ? result : null;
 
   useEffect(() => {
@@ -64,10 +82,17 @@ export default function TripWeather({ destination, startDate, endDate }: TripWea
 
   return <section className="roam-weather" aria-labelledby="roam-weather-title" aria-busy={loading}>
     <div className="rw-heading">
-      <div className="rw-titlewrap"><span className="rw-weatherMark"><CloudSun size={21} aria-hidden="true"/></span><div><span className="rw-kicker">WEATHER &amp; PLANNING</span><h2 id="roam-weather-title">Today&apos;s weather</h2></div></div>
+      <div className="rw-titlewrap"><span className="rw-weatherMark"><CloudSun size={21} aria-hidden="true"/></span><div><span className="rw-kicker">WEATHER &amp; PLANNING</span><h2 id="roam-weather-title"><span className="rw-title-desktop">Today&apos;s weather</span><span className="rw-title-mobile">{activePanel==='today'?'Today’s weather':'Weekly forecast'}</span></h2></div></div>
       <button type="button" className="rw-refresh" aria-label="Refresh destination weather" onClick={() => setAttempt(previous => previous + 1)} disabled={loading}><RefreshCw size={17}/><span>{loading ? 'Loading' : 'Refresh'}</span></button>
     </div>
     {loading && !data ? <div className="rw-empty" role="status"><CloudSunRain size={30}/><strong>Checking the weather in your destination…</strong><span>Retrieving current conditions and the forecast.</span></div> : data && condition && trip ? <>
+      <div className="rw-panel-selector" role="group" aria-label="Weather view">
+        <button type="button" aria-pressed={activePanel==='today'} aria-controls={panelId+'-today'} onClick={()=>selectPanel('today')}>Today</button>
+        <button type="button" aria-pressed={activePanel==='weekly'} aria-controls={panelId+'-weekly'} onClick={()=>selectPanel('weekly')}>{data.days.length}-day forecast</button>
+      </div>
+      <div className="rw-panel-area" onPointerDown={startSwipe} onPointerUp={finishSwipe}
+        onPointerCancel={()=>{gesture.current=null;}} onPointerLeave={()=>{gesture.current=null;}}>
+      <div id={panelId+'-today'} className={'rw-weather-panel'+(activePanel==='today'?' rw-panel-active':'')} aria-label="Current weather">
       <div className="rw-current">
         <div className="rw-currentText">
           <p className="rw-location"><MapPin size={15}/>{location}</p>
@@ -80,6 +105,8 @@ export default function TripWeather({ destination, startDate, endDate }: TripWea
         </div>
         <div className="rw-currentArt"><Icon kind={condition.icon} isDay={data.current.isDay} size={75}/><span>Current conditions</span></div>
       </div>
+      </div>
+      <div id={panelId+'-weekly'} className={'rw-weather-panel'+(activePanel==='weekly'?' rw-panel-active':'')} aria-label="Weekly forecast">
       <div className="rw-forecastHeader"><div><h3>{data.days.length}-day forecast</h3><span>{formatDate(data.days[0].date)} – {formatDate(data.days[data.days.length-1].date)} · °F</span></div>{trip.tripDays.length > 0 && <span className="rw-tripLegend"><CalendarDays size={14}/> Trip day</span>}</div>
       <div className="rw-days" aria-label="Daily forecast">
         {data.days.map((day, index) => {
@@ -98,6 +125,8 @@ export default function TripWeather({ destination, startDate, endDate }: TripWea
       : trip.coverage === 'partial' ? <p className="rw-dateNotice"><CalendarDays size={17}/><span><strong>Some trip days are in the forecast.</strong> We highlighted available travel days; dates beyond this week will appear closer to departure.</span></p>
       : trip.coverage === 'within' ? <p className="rw-dateNotice"><CalendarDays size={17}/><span><strong>Your trip days are highlighted.</strong> Forecasts can change, so refresh closer to departure.</span></p>
       : <p className="rw-note">Add your trip dates to highlight travel days when they enter the forecast range.</p>}
+      </div>
+      </div>
       <div className="rw-source"><span>Conditions as of: {localWeatherTime(data.current.time)} · Forecast, not a guarantee.</span><span>Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · Location: <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a></span></div>
     </> : <div className="rw-empty" role="status"><CloudSunRain size={30}/><strong>{currentResult?.status === 'ambiguous' ? 'We found more than one matching city.' : currentResult?.status === 'not_found' || currentResult?.status === 'invalid' ? 'Add a clear destination to see the weather.' : 'Weather is temporarily unavailable.'}</strong><span>{currentResult?.status === 'ambiguous' || currentResult?.status === 'not_found' || currentResult?.status === 'invalid' ? 'Use the city and country (or city, region, country) in your trip settings. We won’t guess which city you mean.' : 'We couldn’t retrieve a reliable forecast just now. Refresh to try again.'}</span></div>}
 
@@ -149,6 +178,20 @@ export default function TripWeather({ destination, startDate, endDate }: TripWea
       @container (max-width:550px) {
         .roam-weather .rw-days { grid-template-columns:repeat(4,minmax(0,1fr));gap:6px; }
       }
+      .roam-weather .rw-panel-selector,.roam-weather .rw-title-mobile { display:none; }
+      @media(max-width:1024px) {
+        .roam-weather .rw-title-desktop { display:none; }
+        .roam-weather .rw-title-mobile { display:inline; }
+        .roam-weather .rw-panel-selector { display:flex;align-items:center;gap:4px;margin:0 0 12px;padding:4px;border:1px solid #e3e7dd;border-radius:12px;background:#f5f8f1; }
+        .roam-weather .rw-panel-selector button { flex:1;min-height:44px;border:1px solid transparent;border-radius:9px;color:var(--rw-teal);background:transparent;font:inherit;font-size:12px;font-weight:700;cursor:pointer; }
+        .roam-weather .rw-panel-selector button[aria-pressed="true"] { background:#fff;border-color:#ceddce;box-shadow:0 1px 4px #193d3310; }
+        .roam-weather .rw-panel-selector button:focus-visible { outline:2px solid var(--rw-teal);outline-offset:2px; }
+        .roam-weather .rw-panel-area { touch-action:pan-y pinch-zoom; }
+        .roam-weather .rw-weather-panel { display:none; }
+        .roam-weather .rw-weather-panel.rw-panel-active { display:block; }
+        .roam-weather .rw-forecastHeader { margin:3px 0 12px; }
+        .roam-weather .rw-source { margin-top:10px; }
+      }
       @media(max-width:760px) {
         .roam-weather { padding:17px; }
         .roam-weather .rw-days { grid-template-columns:repeat(4,minmax(0,1fr));gap:6px; }
@@ -158,12 +201,14 @@ export default function TripWeather({ destination, startDate, endDate }: TripWea
         .roam-weather { padding:13px; }
         .roam-weather h2 { font-size:23px; }
         .roam-weather .rw-refresh span { display:none; }
+        .roam-weather .rw-refresh { min-width:44px;min-height:44px; }
         .roam-weather .rw-currentArt>svg { width:53px;height:53px; }
         .roam-weather .rw-currentArt span { display:none; }
         .roam-weather .rw-current { gap:8px;min-height:146px;padding:15px; }
         .roam-weather .rw-currentFacts { flex-direction:column; }
         .roam-weather .rw-temperature { font-size:42px; }
         .roam-weather .rw-highLow { font-size:12px; }
+        .roam-weather .rw-days { grid-template-columns:repeat(3,minmax(0,1fr)); }
       }
     `}</style>
   </section>;

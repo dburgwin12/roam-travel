@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { NewAccommodation, TripAccommodation } from '@/types/accommodations';
-import { classifyTravelUrl } from '@/lib/travel-import';
+import { classifyTravelUrl, safeAccommodationListingUrl } from '@/lib/travel-import';
 
 export function isAirbnbListingUrl(value: string): boolean {
   return classifyTravelUrl(value).kind === 'airbnb-listing';
@@ -14,10 +14,12 @@ export async function getTripAccommodations(client: SupabaseClient, tripId: stri
 
 function accommodationFields(accommodation: NewAccommodation) {
   if (!accommodation.name.trim()) throw new Error('Enter a property name.');
-  const link = accommodation.listingUrl ? classifyTravelUrl(accommodation.listingUrl) : null;
-  if (link && link.kind !== 'airbnb-listing') throw new Error('Only a public Airbnb listing can be shared here.');
+  const type = accommodation.accommodationType ?? 'airbnb';
+  const link = safeAccommodationListingUrl(accommodation.listingUrl,type);
+  if (accommodation.listingUrl && !link) throw new Error('Only a supported public property listing or public hotel website can be shared. Private reservation links must not be saved.');
+  if(accommodation.roomCount!==undefined&&(!Number.isInteger(accommodation.roomCount)||accommodation.roomCount<1||accommodation.roomCount>200))throw new Error('Enter 1–200 rooms, or leave room count blank.');
   return {
-    name: accommodation.name.trim(), listing_url: link?.url ?? null,
+    name: accommodation.name.trim(), accommodation_type:type, room_count:accommodation.roomCount??null, city:accommodation.city?.trim() || null, listing_url: link ?? null,
     address: accommodation.address || null, check_in: accommodation.checkIn || null,
     check_out: accommodation.checkOut || null, check_in_time: accommodation.checkInTime || null, check_out_time: accommodation.checkOutTime || null, guest_capacity: accommodation.guestCapacity ?? null, guest_capacity_at_least: accommodation.guestCapacity != null && accommodation.guestCapacityAtLeast === true, booked_guests: accommodation.bookedGuests ?? null, beds: accommodation.beds ?? null,
     bedrooms: accommodation.bedrooms ?? null, bathrooms: accommodation.bathrooms ?? null,

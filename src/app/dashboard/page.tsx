@@ -10,6 +10,8 @@ import { getSupabaseBrowserClient } from '@/lib/supabase';
 import { getMyTrips } from '@/lib/trips';
 import type { GroupTrip } from '@/types/trips';
 import DestinationField from '@/components/DestinationField';
+import CityStops from '@/components/CityStops';
+import { cityRouteLabel,normalizeCityStops,type TripCityStop } from '@/lib/trip-city-stops';
 import { TripCoverCredit,tripCoverBackground,useTripCover } from '@/components/TripCover';
 import { findAndSaveTripCover } from '@/lib/destination-cover';
 import { suggestTripName,type DestinationCity } from '@/lib/destination-cover-core';
@@ -39,6 +41,7 @@ function DashboardTripCard({trip,client,userId}:{trip:GroupTrip;client:SupabaseC
       <div className="rh-trip-card-content">
         <h3>{trip.title}</h3>
         <div className="rh-card-detail"><MapPin size={15}/>{trip.destination||'Destination to decide'}</div>
+        {!!trip.city_stops?.length&&<div className="rh-card-detail roam-route-label"><Compass size={15}/>{cityRouteLabel(trip.city_stops)}</div>}
         <div className="rh-card-detail"><CalendarDays size={15}/>{tripDates(trip)}</div>
         <div className="rh-trip-card-footer"><span>Explore your trip</span><ArrowRight size={18}/></div>
       </div>
@@ -55,6 +58,7 @@ export default function DashboardPage() {
   const [titleEdited,setTitleEdited]=useState(false);
   const [destination, setDestination] = useState('');
   const [selectedCity,setSelectedCity]=useState<DestinationCity|null>(null);
+  const [cityStops,setCityStops]=useState<TripCityStop[]>([]);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [message, setMessage] = useState('');
@@ -97,7 +101,7 @@ export default function DashboardPage() {
       const { error: profileError } = await client.from('profiles').upsert({ id: user.id }, { onConflict: 'id', ignoreDuplicates: true });
       if (profileError) throw profileError;
       const { data, error } = await client.from('trips')
-        .insert({ owner_id: user.id, title: title.trim(), destination: destination.trim(), start_date: startDate || null, end_date: endDate || null })
+        .insert({ city_stops: normalizeCityStops(cityStops), owner_id: user.id, title: title.trim(), destination: destination.trim(), start_date: startDate || null, end_date: endDate || null })
         .select('*').single();
       if (error) throw error;
       const created=data as GroupTrip;
@@ -113,7 +117,7 @@ export default function DashboardPage() {
       }
       setTrips(current=>[finished,...current]);
       setTitle('');setTitleEdited(false);
-      setDestination('');setSelectedCity(null);
+      setDestination('');setSelectedCity(null);setCityStops([]);
       setStartDate('');setEndDate('');
       setMessage(coverSaved?'Your trip is ready with a licensed destination photo!':'Your trip is ready! If no verified photo was available, use trip settings to change or retry the cover.');
     } catch (error) {
@@ -214,16 +218,17 @@ export default function DashboardPage() {
           <span className="rh-create-icon"><Plus size={23}/></span>
           <div className="rh-kicker">LET&apos;S GO SOMEWHERE</div>
           <h2 id="rh-create-heading">Create a group trip</h2>
-          <p>Give your getaway a name and a destination. You can add more details later.</p>
+          <p>Choose a country, region, or initial city. Add your city stops now or later.</p>
           <form onSubmit={createTrip}>
             <label htmlFor="triptitle">Trip name</label>
             <input id="triptitle" value={title} required maxLength={200} disabled={creating} onChange={event=>{setTitleEdited(true);setTitle(event.target.value);}} placeholder="Your trip name"/>
             {titleEdited&&destination.trim()&&<button type="button" className="rh-use-title" disabled={creating} onClick={()=>{setTitleEdited(false);setTitle(suggestTripName(destination,startDate,selectedCity));}}>Use suggested trip name</button>}
-            <DestinationField id="destination" value={destination} disabled={creating} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);if(!titleEdited)setTitle(suggestTripName(value,startDate,city));}}/>
+            <DestinationField id="destination" label="Main destination" placeholder="City, country or region" value={destination} disabled={creating} onChange={(value,city)=>{setDestination(value);setSelectedCity(city);if(!titleEdited)setTitle(suggestTripName(value,startDate,city));}}/>
             <div className="rh-date-row">
               <div><label htmlFor="tripstart">Start date <span>(optional)</span></label><input type="date" id="tripstart" value={startDate} disabled={creating} onChange={event=>{const value=event.target.value;setStartDate(value);if(!titleEdited)setTitle(suggestTripName(destination,value,selectedCity));}}/></div>
               <div><label htmlFor="tripend">End date <span>(optional)</span></label><input type="date" id="tripend" value={endDate} disabled={creating} min={startDate || undefined} onChange={event=>setEndDate(event.target.value)}/></div>
             </div>
+            <CityStops id="create-stops" stops={cityStops} onChange={setCityStops} disabled={creating}/>
             <button type="submit" className="rh-primary" disabled={!user || creating}>{creating ? 'Creating your trip…' : 'Create trip'}<ArrowRight size={18}/></button>
           </form>
           {message && <p className="rh-notice" role="status">{message}</p>}

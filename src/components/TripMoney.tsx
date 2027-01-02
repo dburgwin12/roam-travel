@@ -12,10 +12,10 @@ import './trip-money.css';
 
 type Props = {
   client: SupabaseClient; tripId: string; userId: string;
-  confirmedStay?: TripAccommodation | null; canApprove: boolean;
+  confirmedStays?: TripAccommodation[]; confirmedStay?: TripAccommodation | null; canApprove: boolean;
 };
 type ExpenseDraft = {
-  id: string; kind: 'expense' | 'stay'; title: string; amount: string; currency: string;
+  id: string; sourceStayId: string | null; kind: 'expense' | 'stay'; title: string; amount: string; currency: string;
   selected: string[]; mode: 'equal' | 'custom'; custom: Record<string,string>;
 };
 type PaymentDraft = {
@@ -25,7 +25,7 @@ type PaymentDraft = {
 const EMPTY = { people: [] as MoneyPerson[], expenses: [] as MoneyExpense[], payments: [] as MoneySettlement[] };
 const currencyText = (value: string) => value.toUpperCase().replace(/[^A-Z]/g, '').slice(0,3);
 
-export default function TripMoney({ client, tripId, userId, confirmedStay, canApprove }: Props) {
+export default function TripMoney({ client, tripId, userId, confirmedStays, confirmedStay: legacyStay, canApprove }: Props) {
   const [ledger,setLedger] = useState(EMPTY);
   const [loading,setLoading] = useState(true);
   const [busy,setBusy] = useState(false);
@@ -51,6 +51,9 @@ export default function TripMoney({ client, tripId, userId, confirmedStay, canAp
   },[ledger.expenses,ledger.payments]);
   const peopleById = useMemo(()=>new Map(ledger.people.map(person=>[person.user_id,person.display_name])),[ledger.people]);
   const name = (id: string) => id===userId?'You':peopleById.get(id)?.trim()||`Traveler ${id.slice(0,6)}`;
+  const stays = confirmedStays??(legacyStay?[legacyStay]:[]);
+  const [selectedStayId,setSelectedStayId]=useState('');
+  const confirmedStay=stays.find(stay=>stay.id===selectedStayId)??stays[0];
   const staySplit = ledger.expenses.find(item=>item.kind==='stay'&&item.source_stay_id===confirmedStay?.id);
   const stayAmount = confirmedStay?.total_price!=null?parseMoneyCents(String(confirmedStay.total_price)):null;
   const currencyBalances = [...new Set(calculated.data.filter(item=>item.debtor_id===userId||item.creditor_id===userId).map(item=>item.currency))];
@@ -71,7 +74,7 @@ export default function TripMoney({ client, tripId, userId, confirmedStay, canAp
     if(kind==='stay'&&(!confirmedStay||stayAmount===null||stayAmount<=0))return;
     setPayment(null);setError('');setNotice('');
     setExpense({
-      id:crypto.randomUUID(),kind,title:kind==='stay'?`${confirmedStay?.name??'Accommodation'} — stay share`:'',
+      id:crypto.randomUUID(),sourceStayId:kind==='stay'?confirmedStay!.id:null,kind,title:kind==='stay'?`${confirmedStay?.name??'Accommodation'} — stay share`:'',
       amount:kind==='stay'?moneyInput(stayAmount!):'',currency:kind==='stay'?confirmedStay!.price_currency:'USD',
       selected:[],mode:'equal',custom:{},
     });
@@ -93,7 +96,7 @@ export default function TripMoney({ client, tripId, userId, confirmedStay, canAp
       if(!validMoneyCurrency(draft.currency)||!draft.title.trim())throw new Error('Enter an expense name and three-letter currency.');
       const shares=draft.mode==='equal'?equalMoneyShares(amount,draft.selected):customMoneyShares(amount,draft.selected,draft.custom);
       await addMoneyExpense(client,{id:draft.id,trip_id:tripId,payer_id:userId,title:draft.title.trim(),
-        kind:draft.kind,source_stay_id:draft.kind==='stay'?confirmedStay!.id:null,currency:draft.currency,
+        kind:draft.kind,source_stay_id:draft.sourceStayId,currency:draft.currency,
         amount_cents:amount,split_mode:draft.mode,shares});
     },'Expense recorded. Balances updated.',()=>setExpense(null));
   }
@@ -141,7 +144,7 @@ export default function TripMoney({ client, tripId, userId, confirmedStay, canAp
           </fieldset>
           {expense.kind==='expense'&&<label className="travel-field">Split method<select value={expense.mode} onChange={e=>changeExpense('mode',e.target.value as ExpenseDraft['mode'])}><option value="equal">Equal among selected travelers</option><option value="custom">Custom amounts</option></select></label>}
           {preview.length>0&&<p className="money-note">{preview.length} selected · {formatMoney(preview.reduce((sum,x)=>sum+x.amount_cents,0),expense.currency)} allocated exactly. Extra cents in equal splits are assigned in stable traveler ID order.</p>}
-          {expense.kind==='stay'&&<p className="money-note">The confirmed stay total is recorded once. Existing deposits must be reported separately by either payment party and confirmed by the other.</p>}
+          {expense.kind==='stay'&&<p className="money-note">Each confirmed stay total is recorded once. Existing deposits must be reported separately by either payment party and confirmed by the other.</p>}
           <button className="primary" disabled={busy||preview.length===0}>Save {expense.kind==='stay'?'stay split':'expense'}</button>
         </form>
       </section>}
@@ -158,6 +161,8 @@ export default function TripMoney({ client, tripId, userId, confirmedStay, canAp
       </section>}
       <section className="money-card">
         <header className="money-card-head"><div><span className="roam-eyebrow">YOUR HOME BASE</span><h3><BedDouble size={22}/> Stay payments</h3></div>{confirmedStay&&!staySplit&&canApprove&&stayAmount!==null&&stayAmount>0&&<button className="primary" disabled={busy} onClick={()=>openExpense('stay')}>Split stay</button>}</header>
+        {stays.length>1&&<label className="travel-field">Select confirmed stay<select value={confirmedStay?.id??''} disabled={busy||!!expense||!!payment} onChange={event=>setSelectedStayId(event.target.value)}>{stays.map(stay=><option key={stay.id} value={stay.id}>{stay.name}{stay.city?' · '+stay.city:''}{stay.check_in?' · '+stay.check_in:''}</option>)}</select></label>}
+        {confirmedStay&&<p className="money-note"><b>{confirmedStay.name}</b>{confirmedStay.check_in?' · '+confirmedStay.check_in:''}{confirmedStay.check_out?' – '+confirmedStay.check_out:''}</p>}
         {!confirmedStay?<p className="money-note">Confirm accommodation in Stay first, then an organizer who paid can divide its total.</p>:!staySplit?<p className="money-note">{stayAmount!=null?formatMoney(stayAmount,confirmedStay.price_currency)+' confirmed accommodation total.':'Add the confirmed stay total in Stay first.'} {canApprove?'Select the paying travelers when you create the split.':'An organizer who paid can record the stay split.'}</p>:<>
           <div className="money-stay-total"><span>{staySplit.title}<small>Recorded by {name(staySplit.payer_id)} · {staySplit.shares.length} selected travelers</small></span><strong>{formatMoney(staySplit.amount_cents,staySplit.currency)}</strong></div>
           {(stayAmount!==staySplit.amount_cents||confirmedStay.price_currency!==staySplit.currency)&&<p className="money-note">This is the original recorded split; later edits to accommodation prices do not silently change the ledger.</p>}

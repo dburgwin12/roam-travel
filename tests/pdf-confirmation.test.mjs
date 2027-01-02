@@ -114,3 +114,16 @@ test('photo candidate filter excludes icon, avatar, full-page scan, and invalid 
   assert.equal(plausiblePdfPhoto(1200,1550,608,789,612,792),false);
   assert.equal(plausiblePdfPhoto(6000,6000,500,500,612,792),false);
 });
+
+test('actual PDF text layer reads two flight segments, without retaining source or photos',async()=>{
+  const {parseFlightImport}=await import('../src/lib/flight-import.ts');
+  const segments=[
+    ['Flight: AA 123','Airline: American Airlines','Departure: Dallas (DFW)','Departure date: 2027-08-05','Departure time: 9:15 AM','Departure terminal: D','Departure gate: D22','Arrival: Miami (MIA)','Arrival date: 2027-08-05','Arrival time: 1:25 PM','Arrival terminal: N','Arrival gate: A10','Booking reference: SAMPLE42'],
+    ['Flight: AA 456','Airline: American Airlines','Departure: Miami (MIA)','Departure date: 2027-08-05','Departure time: 15:20','Arrival: Cartagena (CTG)','Arrival date: 2027-08-06','Arrival time: 00:05'],
+  ];
+  const data=makePdf(segments.map(rows=>rows.map((value,i)=>[48,740-i*24,value])));
+  const result=await extractBookingPdfText(pdfjs,data,opts);
+  assert.equal(result.photos.length,0);
+  const flights=parseFlightImport(result.text);
+  assert.equal(flights.length,2);assert.equal(flights[0].departureGate,'D22');assert.equal(flights[0].arrivalGate,'A10');assert.equal(flights[0].departureTime,'09:15');assert.equal(flights[1].arrivalDate,'2027-08-06');assert.equal(flights[1].arrivalGate,undefined);
+});

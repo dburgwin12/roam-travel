@@ -5,13 +5,13 @@ export interface TripFlight {
   id:string; trip_id:string; traveler_id:string; direction:FlightDirection;
   airline:string; flight_number:string; origin_iata:string; destination_iata:string;
   departure_date:string; departure_time:string; arrival_date:string; arrival_time:string;
-  terminal:string|null; share_with_group:boolean; created_at:string; updated_at:string;
+  terminal:string|null; departure_terminal?:string|null; arrival_terminal?:string|null; departure_gate?:string|null; arrival_gate?:string|null; share_with_group:boolean; created_at:string; updated_at:string;
 }
 export interface FlightPerson { user_id:string; display_name:string }
 export interface FlightDraft {
   id:string; direction:FlightDirection; airline:string; flightNumber:string;
   origin:string; destination:string; departureDate:string; departureTime:string;
-  arrivalDate:string; arrivalTime:string; terminal:string; share:boolean;
+  arrivalDate:string; arrivalTime:string; terminal:string; departureTerminal?:string; arrivalTerminal?:string; departureGate?:string; arrivalGate?:string; share:boolean;
   confirmationCode:string;
 }
 export const PICKUP_WINDOW_MINUTES=90;
@@ -61,9 +61,10 @@ export function validateFlightDraft(raw:FlightDraft):FlightDraft{
   // Do not compare these timestamps directly: a local arrival may fall on an
   // earlier date than its local departure when crossing the date line.
   const terminal=cleanLabel(raw.terminal,30,'terminal',true);
+  const airportDetails={departureTerminal:cleanLabel(raw.departureTerminal??'',30,'departure terminal',true),arrivalTerminal:cleanLabel(raw.arrivalTerminal??'',30,'arrival terminal',true),departureGate:cleanLabel(raw.departureGate??'',30,'departure gate',true),arrivalGate:cleanLabel(raw.arrivalGate??'',30,'arrival gate',true)};
   const confirmationCode=raw.confirmationCode.trim().toUpperCase();
   if(confirmationCode&&!/^[A-Z0-9-]{3,20}$/.test(confirmationCode))throw new Error('Enter a valid private booking code (3–20 letters, numbers or hyphens).');
-  return {...raw,airline,flightNumber,origin,destination,departureTime:raw.departureTime.slice(0,5),arrivalTime:raw.arrivalTime.slice(0,5),terminal,confirmationCode};
+  return {...raw,...airportDetails,airline,flightNumber,origin,destination,departureTime:raw.departureTime.slice(0,5),arrivalTime:raw.arrivalTime.slice(0,5),terminal,confirmationCode};
 }
 
 export interface FlightDayGroup {direction:FlightDirection; airport:string; date:string; flights:TripFlight[]}

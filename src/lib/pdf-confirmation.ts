@@ -35,7 +35,7 @@ type ReadOptions = {
 };
 
 type Positioned = {value:string;x:number;y:number;width:number;height:number;end:boolean};
-const inlineLabel = /^(?:property(?: name| title| address)?|listing(?: name| title)?|accommodation(?: name)?|(?:activity|tour|experience)(?: name)?|location|address|destination|check[ -]?in(?: date| time)?|check[ -]?out(?: date| time)?|checkout(?: date| time)?|total(?: cost| amount| price)?(?:\s*\([A-Z]{3}\))?|grand total|booking total|currency|guest count|number of guests|booked guests|bedrooms|beds|bathrooms|duration|meeting point)$/i;
+const inlineLabel = /^(?:hotel(?: name| address| city| location)?|property(?: name| title| address| city)?|listing(?: name| title)?|accommodation(?: name| address)?|(?:activity|tour|experience)(?: name)?|location|address|destination(?: city)?|city|arrival(?: date| time)?|departure(?: date| time)?|check[ -]?in(?: date| time)?|check[ -]?out(?: date| time)?|checkout(?: date| time)?|total(?: cost| amount| price)?(?:\s*\([A-Z]{3}\))?|grand total|booking total|reservation total|total stay price|total including taxes and fees|currency|guest count|number of guests|booked guests|guests|adults|children|rooms(?: booked| reserved)?|room count|number of rooms|bedrooms|beds|bathrooms|duration|meeting point)$/i;
 const labelOnly = /^(?:check[ -]?in|check[ -]?out|checkout)$/i;
 
 function pageLines(items: readonly TextItem[], page: PDFPageProxy): string {
@@ -206,14 +206,14 @@ export async function extractBookingPdfText(engine:Engine,bytes:Uint8Array,optio
 }
 
 /** Use the local module rather than bundling PDF.js into the initial route. */
-export async function readBookingPdf(file:File,onProgress:(status:string)=>void,recognize:(files:File[],progress?:(status:string)=>void)=>Promise<string[]>,resolveListing?:ReadOptions['resolveListing']):Promise<PdfBookingResult>{
+export async function readBookingPdf(file:File,onProgress:(status:string)=>void,recognize:(files:File[],progress?:(status:string)=>void)=>Promise<string[]>,resolveListing?:ReadOptions['resolveListing'],extractPhotos=true):Promise<PdfBookingResult>{
   if(file.size<=0||file.size>MAX_BOOKING_PDF_BYTES)throw new Error('Choose a PDF under 20 MB.');
   if(!(file.type==='application/pdf'||(!file.type&&/\.pdf$/i.test(file.name))))throw new Error('Choose a PDF file.');
   const base=window.location.origin+'/pdf/';
   onProgress('Preparing the local PDF reader…');
   const engine=await import(/* webpackIgnore: true */ base+'pdf.min.mjs') as Engine;
   engine.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
-  return extractBookingPdfText(engine,new Uint8Array(await file.arrayBuffer()),{assetBase:base,onProgress,resolveListing,encodePhoto:async(raster,pageNumber,index)=>{
+  return extractBookingPdfText(engine,new Uint8Array(await file.arrayBuffer()),{assetBase:base,onProgress,resolveListing,encodePhoto:extractPhotos?async(raster,pageNumber,index)=>{
     // Decode only the standalone candidate into an in-memory canvas. Do not
     // crop or expose arbitrary PDF content and never upload without user review.
     const source=document.createElement('canvas');source.width=raster.width;source.height=raster.height;
@@ -237,7 +237,7 @@ export async function readBookingPdf(file:File,onProgress:(status:string)=>void,
       const blob=await new Promise<Blob|null>(resolve=>output.toBlob(resolve,'image/jpeg',.86));
       return blob?new File([blob],'pdf-photo-'+pageNumber+'-'+(index+1)+'.jpg',{type:'image/jpeg'}):null;
     }finally{source.width=0;source.height=0;output.width=0;output.height=0;}
-  },scanPages:async pages=>{
+  }:undefined,scanPages:async pages=>{
     // Process one rendered page at a time. Page pixels and OCR never leave the browser.
     const files:File[]=[];
     for(const [index,page] of pages.entries()){

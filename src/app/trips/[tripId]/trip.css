@@ -50,3 +50,46 @@
 .travel-notes-full{font-size:15px;line-height:1.65;margin:16px 0 0}
 .travel-detail-trigger:focus-visible,.travel-menu-link:focus-visible{outline:2px solid #326743;outline-offset:3px}
 @media(max-width:650px){.travel-detail-dialog{padding:18px}.travel-card-body{gap:8px}.travel-detail-trigger{min-height:40px}.travel-menu-link{min-height:44px}}
+
+/* A multi-city trip forecasts the explicitly selected city only. */
+.roam-weather-city{background:#fff;border:1px solid #dce9e1;border-radius:12px;padding:13px;margin:0 0 10px;max-width:100%;color:#244d45}
+.roam-weather-city select{max-width:100%;min-width:0}
+
+/* Phone-first: six navigation targets stay tappable even at 320px. */
+@media(max-width:650px){
+  .travel-tabs{gap:2px;padding:4px}
+  .travel-tabs button{min-width:0;min-height:52px;padding:7px 2px;gap:3px}
+  .travel-tabs button svg{flex-shrink:0;width:19px;height:19px}
+  .travel-tabs button span{white-space:nowrap}
+  .travel-card h3{font-size:22px}
+  .travel-icon-btn{width:44px;height:44px;flex-shrink:0}
+  .travel-source,.travel-detail-trigger{min-height:44px}
+  .travel-card-links{gap:5px 12px}
+  .travel-form .travel-field select{font-size:16px}
+  .flight-actions{width:100%}
+  .flight-actions>.primary,.flight-actions>.travel-secondary{flex:1;min-width:0}
+  .travel-stay-facts small{overflow-wrap:anywhere;text-align:center}
+  .roam-trip .panel{padding:16px}
+}
+@media(max-width:420px){
+  .roam-trip-inner{padding-inline:12px}
+  .travel-hero-content{padding:16px}
+  .travel-fields-two{grid-template-columns:minmax(0,1fr);gap:12px}
+  .travel-card-body{padding:15px}
+  .travel-card-photo{height:188px}
+  .travel-section-title>button{max-width:100%}
+  .travel-editor{padding:14px}
+  .travel-import-box{padding:10px}
+  .travel-stay-facts{gap:4px}
+  .travel-stay-facts span{padding:9px 2px}
+  .travel-stay-facts small{font-size:9px}
+  .travel-review .primary,.travel-review .travel-secondary{flex:1}
+  .travel-votes button{padding-inline:8px}
+  .travel-meta{font-size:13px}
+}
+/* Tablet Safari also benefits from 16px editable controls. */
+@media(max-width:1024px){
+  .travel-field input,.travel-form .travel-field select,.travel-field textarea,.travel-import-box textarea{font-size:16px}
+  .roam-trip .panel input:not([type=checkbox]):not([type=radio]),.roam-trip .panel select,.roam-trip .panel textarea{font-size:16px}
+  .flight-secret-field input{font-size:16px}
+}

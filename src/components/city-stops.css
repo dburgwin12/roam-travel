@@ -1,0 +1,26 @@
+.roam-city-stops{margin:14px 0;padding:0;border:0;min-width:0}
+.roam-city-stops legend{font-weight:750;font-size:.95rem;color:#183b3b;padding:0}
+.roam-city-stops legend small{font-weight:400;color:#697a76}
+.roam-city-stops>p{font-size:.84rem;line-height:1.4;color:#617572;margin:4px 0 12px}
+.roam-city-stop{padding:12px;background:#f5f8f5;border:1px solid #dfe7df;border-radius:12px;min-width:0;margin:8px 0}
+.roam-city-stop-top,.roam-route-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.roam-city-stop-top>span{display:flex;gap:5px;align-items:center;font-weight:700;font-size:.85rem;color:#24675f}
+.roam-city-stop-actions{display:flex;gap:4px}
+.roam-city-stop-actions button,.roam-city-add{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:white;border:1px solid #cbdcd5;color:#215f58;border-radius:8px;padding:8px;cursor:pointer}
+.roam-city-stop-actions button:disabled,.roam-city-add:disabled{opacity:.35;cursor:default}
+.roam-city-add{width:100%;font-weight:700;margin-top:5px;padding:10px}
+.roam-city-stop-dates{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.roam-city-stop-dates label{min-width:0;font-size:.8rem;font-weight:600}
+.roam-city-stop-dates input{width:100%;min-width:0}
+.roam-route-summary{border:1px solid #dbe8e1;border-radius:18px;background:#fff;padding:18px;margin:0 0 16px}
+.roam-route-heading h3{margin:4px 0 0;font-size:1.25rem;color:#193c39}
+.roam-route-summary ol{list-style:none;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+.roam-route-summary li{display:flex;gap:10px;align-items:flex-start;background:#f4f7f3;border-radius:10px;padding:12px;min-width:0}
+.roam-route-summary li>div{min-width:0;overflow-wrap:anywhere}
+.roam-route-number{border-radius:50%;flex:0 0 29px;height:29px;display:grid;place-items:center;background:#23665c;color:white;font-weight:700;font-size:.8rem}
+.roam-route-summary strong,.roam-route-summary small{display:block}
+.roam-route-summary small{font-size:.8rem;color:#62716d;margin-top:3px}
+.roam-route-summary .travel-secondary{white-space:nowrap}
+.roam-route-label{overflow-wrap:anywhere}
+@media(max-width:450px){.roam-city-stop-dates{grid-template-columns:1fr}.roam-route-summary{padding:13px}.roam-route-heading .travel-secondary{white-space:normal}}
+@media(max-width:1024px){.roam-city-stop-actions button{min-width:44px;min-height:44px}.roam-city-add{min-height:44px}.roam-city-stop input{font-size:16px}}
